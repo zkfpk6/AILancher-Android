@@ -1,16 +1,14 @@
 package chinggu.pcremote;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -19,7 +17,8 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.inputmethod.EditorInfo;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -33,13 +32,8 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * 手机端入口，结构对齐 Alma 安卓端：
- * 首次启动是整屏配对门（扫描二维码 / 粘贴配对链接），配对后是「设备」列表；
- * 不再用营销式首页 + 手动地址表单。
- */
+/** 入口：Material 3 设备列表与配对流程。 */
 public class MainActivity extends Activity {
-
     private static final String TAG = "PCRemote";
     private static final int REQ_SCAN = 31;
 
@@ -50,16 +44,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        I18n.apply(this);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            getWindow().getDecorView().setSystemUiVisibility(0);
-        }
-
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         setContentView(root);
-
         if (!handleIntent(getIntent())) {
             if (Prefs.hosts(this).isEmpty()) showGate(false);
             else showDevices();
@@ -79,12 +69,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        // 从扫码/远程页回来：首次配对门要自动落到设备列表；用户主动「添加设备」时保持配对门。
-        if (gate && !addingDevice && !Prefs.hosts(this).isEmpty()) {
-            showDevices();
-        } else if (!gate) {
-            showDevices();
+        I18n.apply(this);
+        if (Prefs.autoCheckUpdate(this)) {
+            UpdateChecker.check(this, false, new UpdateChecker.Callback() {
+                @Override public void onDone(boolean available, String version, String url, String error) { }
+            });
         }
+        if (gate && !addingDevice && !Prefs.hosts(this).isEmpty()) showDevices();
+        else if (!gate) showDevices();
     }
 
     @Override
@@ -94,153 +86,154 @@ public class MainActivity extends Activity {
         String text = data.getStringExtra(ScanActivity.EXTRA_RESULT);
         if (TextUtils.isEmpty(text)) return;
         String url = normalize(text, "");
-        if (url == null) {
-            toast("二维码内容不是有效链接");
+        if (url == null || Target.parse(url) == null) {
+            toast(t("二维码不是有效的配对链接"));
             return;
         }
-        Target t = Target.parse(url);
-        if (t == null) {
-            toast("二维码内容不是 AILancher 配对链接");
-            return;
-        }
-        toast("已按二维码配对");
         addingDevice = false;
         connect(url);
     }
 
     @Override
     public void onBackPressed() {
-        if (gate && addingDevice) {
-            showDevices();
-            return;
-        }
+        if (gate && addingDevice) { showDevices(); return; }
         super.onBackPressed();
     }
 
-    /* ------------------------------------------------------------ 配对门 */
+    private String t(String zh) { return I18n.t(this, zh); }
+
+    /* ------------------------------------------------------------ 首次配对/添加设备 */
 
     private void showGate(boolean add) {
         gate = true;
         addingDevice = add;
         root.removeAllViews();
 
+        FrameLayout page = new FrameLayout(this);
+        page.setBackgroundColor(Ui.BG);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setBackgroundColor(Ui.BG);
-        col.setPadding(Ui.dp(this, 24), Ui.dp(this, 20), Ui.dp(this, 24), Ui.dp(this, 20));
-
-        col.addView(space(1f));
-
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.app_icon);
-        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        icon.setContentDescription("AILancher");
-        col.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 84), Ui.dp(this, 84)));
-
-        TextView title = Ui.centered(this, add ? "添加设备" : "AILancher", 34, Ui.TEXT, true);
-        title.setLetterSpacing(0.015f);
-        LinearLayout.LayoutParams tlp = wrap();
-        tlp.topMargin = Ui.dp(this, 26);
-        col.addView(title, tlp);
-
-        TextView sub = Ui.centered(this, add ? "扫描电脑上的二维码，或粘贴配对链接" : "扫描电脑二维码，管理服务与远程桌面", 15, Ui.MUTED, false);
-        LinearLayout.LayoutParams slp = wrap();
-        slp.topMargin = Ui.dp(this, 7);
-        col.addView(sub, slp);
-
-        col.addView(space(1f));
-
-        TextView scan = Ui.centered(this, "扫描二维码", 17, Ui.ON_ACCENT, true);
-        scan.setBackground(Ui.round(this, Ui.ACCENT, 14, 0, 0));
-        scan.setGravity(Gravity.CENTER);
-        scan.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivityForResult(new Intent(MainActivity.this, ScanActivity.class), REQ_SCAN);
-            }
-        });
-        col.addView(scan, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 64)));
-
-        TextView paste = Ui.centered(this, "粘贴配对链接", 15, Ui.ACCENT, false);
-        paste.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14));
-        paste.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showPaste(null); }
-        });
-        col.addView(paste);
-
-        TextView hint = Ui.centered(this,
-                "在电脑上打开 AILancher →「远程控制」，扫描页面上的二维码。",
-                12, Ui.FAINT, false);
-        hint.setLineSpacing(Ui.dp(this, 3), 1f);
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 24));
-        col.addView(hint);
-
-        FrameLayout wrap = new FrameLayout(this);
-        wrap.addView(col, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        col.setPadding(Ui.dp(this, 24), Ui.dp(this, 48), Ui.dp(this, 24), Ui.dp(this, 32));
 
         if (add) {
-            TextView close = Ui.centered(this, "✕", 14, Ui.MUTED, false);
-            close.setBackground(Ui.circle(this, 0x1AFFFFFF, 0));
-            close.setOnClickListener(new View.OnClickListener() {
+            LinearLayout top = Ui.row(this);
+            top.setPadding(0, 0, 0, 0);
+            top.addView(Ui.iconButton(this, R.drawable.ic_close, Ui.TEXT, 44f, new View.OnClickListener() {
                 @Override public void onClick(View v) { showDevices(); }
-            });
-            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
-                    Ui.dp(this, 32), Ui.dp(this, 32));
-            clp.gravity = Gravity.TOP | Gravity.END;
-            clp.topMargin = Ui.dp(this, 16);
-            clp.rightMargin = Ui.dp(this, 16);
-            wrap.addView(close, clp);
+            }));
+            FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.gravity = Gravity.TOP;
+            page.addView(top, tlp);
         }
 
-        root.addView(wrap, new FrameLayout.LayoutParams(
+        col.addView(Ui.vspace(this, add ? 36 : 96));
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_remote);
+        icon.setColorFilter(Ui.ON_PRIMARY_CONTAINER);
+        FrameLayout ic = new FrameLayout(this);
+        ic.setBackground(Ui.round(this, Ui.PRIMARY_CONTAINER, 28, 0, 0));
+        ic.addView(icon, new FrameLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44), Gravity.CENTER));
+        col.addView(ic, new LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)));
+
+        TextView title = Ui.title(this, add ? t("添加设备") : "AILancher", 30, Ui.TEXT);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = Ui.dp(this, 24);
+        col.addView(title, tlp);
+
+        TextView sub = Ui.centered(this, t("扫描电脑端二维码，或粘贴配对链接"), 14, Ui.MUTED, false);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 8);
+        col.addView(sub, slp);
+
+        col.addView(Ui.vspace(this, 56));
+
+        LinearLayout scan = Ui.button(this, R.drawable.ic_search, t("扫描二维码"), Ui.BTN_FILLED,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        startActivityForResult(new Intent(MainActivity.this, ScanActivity.class), REQ_SCAN);
+                    }
+                });
+        scan.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 56)));
+        col.addView(scan);
+
+        LinearLayout paste = Ui.button(this, 0, t("粘贴配对链接"), Ui.BTN_TEXT, new View.OnClickListener() {
+            @Override public void onClick(View v) { showPaste(); }
+        });
+        paste.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+        LinearLayout.LayoutParams plp = (LinearLayout.LayoutParams) paste.getLayoutParams();
+        plp.topMargin = Ui.dp(this, 8);
+        col.addView(paste);
+
+        page.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(page, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private void showPaste(String prefill) {
-        final EditText link = new EditText(this);
-        link.setHint("ailauncher://p/…（短链接，不显示 IP 明文）");
-        link.setHintTextColor(Ui.FAINT);
-        link.setTextColor(Ui.TEXT);
-        link.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        link.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        link.setSingleLine(false);
+    private void showPaste() {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(Ui.round(this, Ui.SURFACE_3, 28, 0, 0));
+        box.setPadding(Ui.dp(this, 24), Ui.dp(this, 22), Ui.dp(this, 24), Ui.dp(this, 16));
+        box.addView(Ui.title(this, t("粘贴配对链接"), 20, Ui.TEXT));
+        final EditText link = Ui.textField(this, "ailauncher://p/…", true);
         link.setMinLines(2);
-        link.setBackground(Ui.round(this, Ui.SURFACE_2, 12, Ui.STROKE, 1));
-        link.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-        String pre = prefill;
-        if (TextUtils.isEmpty(pre)) pre = readClipboard();
+        link.setHintTextColor(Ui.FAINT);
+        link.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        String pre = readClipboard();
         if (TextUtils.isEmpty(pre)) pre = Prefs.lastUrl(this);
         if (!TextUtils.isEmpty(pre)) link.setText(pre.trim());
-
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), 0);
-        form.addView(link, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        new AlertDialog.Builder(this)
-                .setTitle("粘贴配对链接")
-                .setView(form)
-                .setPositiveButton("连接", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        String raw = link.getText() == null ? "" : link.getText().toString().trim();
-                        String url = normalize(raw, "");
-                        if (url == null) { toast("这不是有效的配对链接"); return; }
-                        Target t = Target.parse(url);
-                        if (t == null) {
-                            toast("这不是有效的 AILancher 配对链接");
-                            return;
-                        }
-                        addingDevice = false;
-                        connect(url);
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 16);
+        box.addView(link, lp);
+        LinearLayout actions = Ui.row(this);
+        actions.setGravity(Gravity.END);
+        actions.setPadding(0, Ui.dp(this, 12), 0, 0);
+        actions.addView(Ui.textButton(this, t("取消"), new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); }
+        }));
+        TextView done = Ui.centered(this, t("连接"), 13.5f, Ui.ON_PRIMARY, true);
+        done.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
+        done.setMinHeight(Ui.dp(this, 40));
+        Ui.press(done, Ui.round(this, Ui.PRIMARY, 999, 0, 0));
+        done.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String raw = link.getText() == null ? "" : link.getText().toString().trim();
+                String url = normalize(raw, "");
+                if (url == null || Target.parse(url) == null) {
+                    toast(t("链接无效"));
+                    return;
+                }
+                d.dismiss();
+                addingDevice = false;
+                connect(url);
+            }
+        });
+        actions.addView(done);
+        box.addView(actions);
+        d.setContentView(box);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(Math.min(Ui.dp(this, 340), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            WindowManager.LayoutParams attrs = w.getAttributes();
+            attrs.dimAmount = 0.55f;
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setAttributes(attrs);
+        }
+        d.show();
     }
 
     /* ------------------------------------------------------------ 设备列表 */
@@ -250,78 +243,93 @@ public class MainActivity extends Activity {
         addingDevice = false;
         root.removeAllViews();
 
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Ui.BG);
+        page.setPadding(Ui.dp(this, 0), Ui.dp(this, 8), Ui.dp(this, 0), 0);
+
+        LinearLayout bar = Ui.row(this);
+        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), 0);
+        LinearLayout brandRow = Ui.row(this);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.app_icon);
+        brandRow.addView(mark, new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30)));
+        TextView brand = Ui.title(this, "AILancher", 18, Ui.TEXT);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.leftMargin = Ui.dp(this, 9);
+        brandRow.addView(brand, blp);
+        bar.addView(brandRow, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(Ui.iconButton(this, R.drawable.ic_settings, Ui.MUTED, 44f, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            }
+        }));
+        bar.addView(Ui.iconButton(this, R.drawable.ic_add, Ui.TEXT, 44f, new View.OnClickListener() {
+            @Override public void onClick(View v) { showGate(true); }
+        }));
+        page.addView(bar);
+
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
-
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(this, 22), Ui.dp(this, 26), Ui.dp(this, 22), Ui.dp(this, 26));
+        col.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, 28));
         scroll.addView(col, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        TextView title = Ui.text(this, "设备", 32, Ui.TEXT, true);
-        TextView sub = Ui.text(this, "点一下进入这台电脑的控制台", 12.5f, Ui.MUTED, false);
-        sub.setPadding(0, Ui.dp(this, 5), 0, 0);
-        titles.addView(title);
-        titles.addView(sub);
-        head.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView add = Ui.centered(this, "＋", 20, Ui.TEXT, false);
-        add.setBackground(Ui.circle(this, Ui.SURFACE_2, Ui.STROKE));
-        add.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showGate(true); }
-        });
-        head.addView(add, new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)));
-        col.addView(head);
-
+        TextView big = Ui.title(this, t("设备"), 31, Ui.TEXT);
+        col.addView(big);
         List<Prefs.Host> hosts = Prefs.hosts(this);
-        TextView count = Ui.text(this, hosts.size() + " 台电脑", 11, Ui.FAINT, false);
-        LinearLayout.LayoutParams clp = wrap();
-        clp.topMargin = Ui.dp(this, 22);
+        TextView count = Ui.text(this, hosts.size() + " " + t("台电脑"), 13, Ui.MUTED, false);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = Ui.dp(this, 6);
         col.addView(count, clp);
 
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        col.addView(list);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        llp.topMargin = Ui.dp(this, 18);
+        col.addView(list, llp);
 
-        for (final Prefs.Host h : hosts) {
-            final Target t = Target.parse(h.url);
-            if (t == null) continue;
-            list.addView(hostCard(h, t), marginTop(10));
+        if (hosts.isEmpty()) {
+            LinearLayout empty = Ui.card(this);
+            empty.setGravity(Gravity.CENTER_HORIZONTAL);
+            empty.addView(Ui.icon(this, R.drawable.ic_remote, 30, Ui.FAINT));
+            TextView et = Ui.centered(this, t("还没有设备"), 15, Ui.TEXT, true);
+            et.setPadding(0, Ui.dp(this, 10), 0, 0);
+            empty.addView(et);
+            col.addView(empty, llp);
         }
 
-        TextView addRow = Ui.centered(this, "＋ 添加设备", 14, Ui.ACCENT, false);
-        addRow.setBackground(Ui.round(this, 0x0014161B, 16, Ui.STROKE, 1f));
-        addRow.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showGate(true); }
-        });
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52));
-        alp.topMargin = Ui.dp(this, 10);
-        col.addView(addRow, alp);
+        for (final Prefs.Host h : hosts) {
+            final Target target = Target.parse(h.url);
+            if (target == null) continue;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Ui.dp(this, 10);
+            list.addView(hostCard(h, target), lp);
+        }
 
-        TextView footer = Ui.text(this,
-                "服务指令、资源数据和远程画面全部端到端加密。\n仅直连、不经过中继；跨网络请自行使用 EasyTier 或 Tailscale 组网。",
-                11, Ui.FAINT, false);
-        footer.setLineSpacing(Ui.dp(this, 4), 1f);
-        col.addView(footer, marginTop(28));
+        LinearLayout add = Ui.button(this, R.drawable.ic_add, t("添加设备"), Ui.BTN_OUTLINED,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { showGate(true); }
+                });
+        add.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+        LinearLayout.LayoutParams alp = (LinearLayout.LayoutParams) add.getLayoutParams();
+        alp.topMargin = Ui.dp(this, 14);
+        col.addView(add);
 
-        TextView version = Ui.text(this, "AILancher 2.0.0", 10.5f, 0xFF454B59, false);
-        col.addView(version, marginTop(10));
-
-        root.addView(scroll, new FrameLayout.LayoutParams(
+        page.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(page, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    /** 设备列表只显示设备名；旧版本可能把 IP 写进 name，这里兜底换回 AILancher。 */
     private String deviceName(Prefs.Host h, Target t) {
         String name = h == null || h.name == null ? "" : h.name.trim();
         if (name.isEmpty() || name.matches("\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?")) {
@@ -331,60 +339,77 @@ public class MainActivity extends Activity {
     }
 
     private View hostCard(final Prefs.Host h, final Target t) {
-        LinearLayout card = new LinearLayout(this);
+        LinearLayout card = Ui.cardClickable(this, new View.OnClickListener() {
+            @Override public void onClick(View v) { connect(t.url); }
+        });
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(Ui.round(this, Ui.SURFACE, 16, Ui.STROKE, 1f));
-        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 15), Ui.dp(this, 14), Ui.dp(this, 15));
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16));
 
-        TextView dot = new TextView(this);
-        boolean online = System.currentTimeMillis() - h.last < 10 * 60 * 1000L;
-        dot.setBackground(Ui.circle(this, online ? Ui.ACCENT : 0xFF3A4150, 0));
-        card.addView(dot, new LinearLayout.LayoutParams(Ui.dp(this, 9), Ui.dp(this, 9)));
+        FrameLayout avatar = new FrameLayout(this);
+        avatar.setBackground(Ui.round(this, Ui.PRIMARY_CONTAINER, 16, 0, 0));
+        avatar.addView(Ui.icon(this, R.drawable.ic_remote, 22, Ui.ON_PRIMARY_CONTAINER));
+        card.addView(avatar, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
 
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
-        mid.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
-        String name = deviceName(h, t);
-        TextView n = Ui.text(this, name, 16, Ui.TEXT, true);
-        StringBuilder sb = new StringBuilder();
-        int eps = h.endpoints.isEmpty() ? t.endpoints.size() : h.endpoints.size();
-        sb.append(eps > 1 ? eps + " 个地址 · 自动选择" : "直连");
-        if (h.lastLatency >= 0) sb.append(" · ").append(h.lastLatency).append("ms");
-        if (h.last > 0) sb.append(" · ").append(ago(h.last));
-        TextView s = Ui.text(this, sb.toString(), 11.5f, Ui.MUTED, false);
-        s.setPadding(0, Ui.dp(this, 4), 0, 0);
+        mid.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 6), 0);
+        TextView n = Ui.title(this, deviceName(h, t), 16.5f, Ui.TEXT);
+        n.setSingleLine(true);
+        n.setEllipsize(TextUtils.TruncateAt.END);
         mid.addView(n);
+        StringBuilder sb = new StringBuilder();
+        if (h.lastEndpoint != null && !h.lastEndpoint.isEmpty()) sb.append(h.lastEndpoint);
+        else {
+            int eps = h.endpoints.isEmpty() ? t.endpoints.size() : h.endpoints.size();
+            sb.append(eps > 1 ? eps + " " + t("个地址") : t("直连"));
+        }
+        if (h.lastLatency >= 0) sb.append(" · ").append(h.lastLatency).append(" ms");
+        if (h.last > 0) sb.append(" · ").append(ago(h.last));
+        TextView s = Ui.text(this, sb.toString(), 12, Ui.MUTED, false);
+        s.setSingleLine(true);
+        s.setEllipsize(TextUtils.TruncateAt.END);
+        s.setPadding(0, Ui.dp(this, 4), 0, 0);
         mid.addView(s);
         card.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView chev = Ui.centered(this, "›", 22, Ui.FAINT, false);
-        card.addView(chev, new LinearLayout.LayoutParams(Ui.dp(this, 28), Ui.dp(this, 28)));
-
-        final View.OnClickListener open = new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                connect(t.url);
-            }
-        };
-        card.setOnClickListener(open);
-        card.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle(deviceName(h, t))
-                        .setItems(new String[]{"连接", "删除这台电脑"}, new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int which) {
-                                if (which == 0) open.onClick(v);
-                                else {
-                                    Prefs.remove(MainActivity.this, t.url);
-                                    showDevices();
-                                }
-                            }
-                        })
-                        .show();
-                return true;
-            }
-        });
+        card.addView(Ui.iconButton(this, R.drawable.ic_more, Ui.FAINT, 36f, new View.OnClickListener() {
+            @Override public void onClick(View v) { deviceMenu(h, t); }
+        }));
         return card;
+    }
+
+    private void deviceMenu(final Prefs.Host h, final Target t) {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(Ui.round(this, Ui.SURFACE_3, 28, 0, 0));
+        box.setPadding(Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 12));
+        box.addView(Ui.listRow(this, R.drawable.ic_remote, t("连接"), deviceName(h, t), null, false,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { d.dismiss(); connect(t.url); }
+                }));
+        box.addView(Ui.listRow(this, R.drawable.ic_delete, t("删除这台电脑"), null, null, false,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        d.dismiss();
+                        Prefs.remove(MainActivity.this, t.url);
+                        showDevices();
+                    }
+                }));
+        d.setContentView(box);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(Math.min(Ui.dp(this, 320), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            WindowManager.LayoutParams attrs = w.getAttributes();
+            attrs.dimAmount = 0.55f;
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setAttributes(attrs);
+        }
+        d.show();
     }
 
     private static String ago(long t) {
@@ -399,26 +424,21 @@ public class MainActivity extends Activity {
 
     private void connect(String url) {
         Target t = Target.parse(url);
-        if (t == null) { toast("地址无效"); return; }
+        if (t == null) { toast(t("地址无效")); return; }
         Prefs.remember(this, t, null);
         Intent i = new Intent(this, DashboardActivity.class);
         i.putExtra(DashboardActivity.EXTRA_URL, url);
         startActivity(i);
     }
 
-    /** 把「分享/深链/启动参数」里的链接接住；返回 true 表示已处理。 */
     private boolean handleIntent(Intent intent) {
         String raw = extractUrl(intent);
         if (raw == null) return false;
         String url = normalize(raw, "");
-        if (url == null) return false;
-        Target t = Target.parse(url);
-        if (t == null) return false;
+        if (url == null || Target.parse(url) == null) return false;
         connect(url);
         return true;
     }
-
-    /* ------------------------------------------------------------ 链接整理（沿用网页版规则） */
 
     static String normalize(String raw, String token) {
         if (raw == null) return null;
@@ -453,11 +473,7 @@ public class MainActivity extends Activity {
         else if (!lower.contains("://")) s = "http://" + s;
 
         Uri u;
-        try {
-            u = Uri.parse(s);
-        } catch (Exception e) {
-            return null;
-        }
+        try { u = Uri.parse(s); } catch (Exception e) { return null; }
         String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
         if (!scheme.equals("http") && !scheme.equals("https")) return null;
         String host = u.getHost();
@@ -468,15 +484,12 @@ public class MainActivity extends Activity {
         return s;
     }
 
-    /** 地址框（可能只有地址）+ 配对码框 → 完整链接。 */
     static String resolve(String address, String code) {
         if (address == null || address.trim().isEmpty()) return null;
         String a = address.trim();
         String c = code == null ? "" : code.trim();
         Target t = Target.parse(a);
-        if (t != null && !t.code.isEmpty()) {
-            return t.url;
-        }
+        if (t != null && !t.code.isEmpty()) return t.url;
         if (c.isEmpty()) return normalize(a, "");
         if (a.contains("#")) return normalize(a, "");
         return normalize(a, c);
@@ -491,9 +504,7 @@ public class MainActivity extends Activity {
                 if (data != null) {
                     String q = data.getQueryParameter("url");
                     if (!TextUtils.isEmpty(q)) return q;
-                    if ("ailauncher".equalsIgnoreCase(data.getScheme())) {
-                        return data.toString();
-                    }
+                    if ("ailauncher".equalsIgnoreCase(data.getScheme())) return data.toString();
                     String ssp = data.toString();
                     int i = ssp.indexOf("url=");
                     if (i >= 0) return Uri.decode(ssp.substring(i + 4));
@@ -519,38 +530,8 @@ public class MainActivity extends Activity {
             if (clip == null || clip.getItemCount() == 0) return null;
             CharSequence cs = clip.getItemAt(0).coerceToText(this);
             return cs == null ? null : cs.toString();
-        } catch (Exception e) {
-            return null;
-        }
+        } catch (Exception e) { return null; }
     }
 
-    /* ------------------------------------------------------------ 工具 */
-
-    private LinearLayout.LayoutParams wrap() {
-        return new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
-
-    private LinearLayout.LayoutParams matchWrap() {
-        return new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-    }
-
-    private LinearLayout.LayoutParams marginTop(int dp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, dp);
-        return lp;
-    }
-
-    private View space(float weight) {
-        View v = new View(this);
-        v.setLayoutParams(new LinearLayout.LayoutParams(1, 1, weight));
-        return v;
-    }
-
-    private void toast(String s) {
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-    }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }
-

@@ -75,7 +75,7 @@ AILancher 在电脑上管着一堆本地服务。但人不可能一直坐在电�
 前往 [AILancher-Android Releases](https://github.com/zkfpk6/AILancher-Android/releases/latest) 下载最新 APK（Windows 的 Release 只发布 Windows zip，不含 APK）。
 
 ```powershell
-& 'C:\Program Files\Netease\MuMu\nx_main\adb.exe' install -r ..\build\android\release\AILancher-Mobile-2.0.0.apk
+& 'C:\Program Files\Netease\MuMu\nx_main\adb.exe' install -r ..\build\android\release\AILancher-Mobile-2.2.0.apk
 # 或手动把 APK 传到手机安装；首次安装需允许「安装未知来源应用」
 ```
 
@@ -83,8 +83,8 @@ AILancher 在电脑上管着一堆本地服务。但人不可能一直坐在电�
 |---|---|
 | 包名 | `chinggu.pcremote` |
 | 应用名 / 图标 | **AILancher**（与 PC 版一致） |
-| 当前版本 | 2.0.0（versionCode 9） |
-| minSdk / targetSdk | 23（Android 6.0）/ 34（Android 14） |
+| 当前版本 | 2.2.0（versionCode 11） |
+| minSdk / targetSdk | 26（Android 8.0）/ 34（Android 14） |
 | 实现 | 纯 Java，无 AndroidX / Compose；`org.json` + `zxing-core-3.5.3` |
 
 ## 快速开始
@@ -100,7 +100,7 @@ AILancher 在电脑上管着一堆本地服务。但人不可能一直坐在电�
 本目录 `E:\AILancher\android-source` 是独立 Git 仓库 `AILancher-Android` 的本地工作区；构建产物和工具链放在同级 `E:\AILancher\build`，不进 Git。
 
 ```powershell
-.\build.ps1            # 默认输出 ..\build\android\release\AILancher-Mobile-2.0.0.apk
+.\build.ps1            # 默认输出 ..\build\android\release\AILancher-Mobile-2.2.0.apk
 ```
 
 `build.ps1` 全流程：`aapt2 compile` → `aapt2 link` → `javac` → `jar` → `d8` → 写入 `classes.dex` → `zipalign` → `apksigner sign`（v1+v2+v3）→ `apksigner verify` / `aapt2 dump badging` / 打印 SHA-256。签名口令来自环境变量 `AILANCHER_KS_PASS` / `AILANCHER_KEY_PASS` 或本地未跟踪的 `keystore\signing.properties`，不写入仓库。
@@ -121,4 +121,4 @@ AILancher 在电脑上管着一堆本地服务。但人不可能一直坐在电�
 - [配对与设备](docs/02_要件定义/F-01_配对与设备.md)
 - [五页控制台](docs/02_要件定义/F-02_五页控制台.md)
 - [远程画面与控制](docs/02_要件定义/F-03_远程画面与控制.md)
-- [v2.0.0 版本说明](docs/versions/v2.0.0.md) · [更新日志](docs/CHANGELOG.md)
+- [v2.2.0 版本说明](docs/versions/v2.2.0.md) · [更新日志](docs/CHANGELOG.md)

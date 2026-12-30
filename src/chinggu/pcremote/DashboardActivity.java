@@ -1,14 +1,8 @@
 package chinggu.pcremote;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.res.ColorStateList;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,7 +19,6 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -40,1388 +33,1420 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * AILancher 手机控制台（F-26）。
- *
- * 结构参考 Alma 安卓端的分区与交互，但产品本体是 AILancher：
- * 概览 / 服务 / 资源 / 远程 / 设置。所有数据来自 PC 端 AILancher 的 ctl 协议，
- * 远程画面只是其中一个页，不再把整个手机端做成单一远控器。
+ * 手机控制台主界面（Material 3 / bottom navigation）：
+ * 概览、服务（全部启停/更新/模板/详情/日志）、资源（CPU/内存/GPU/磁盘/网络/进程/释放内存）、远程。
  */
 public class DashboardActivity extends Activity implements ControlClient.Listener {
-
     public static final String EXTRA_URL = "url";
-
     private static final String TAB_HOME = "home";
     private static final String TAB_SERVICES = "services";
     private static final String TAB_RES = "resources";
-    private static final String TAB_REMOTE = "remote";
-    private static final String TAB_SETTINGS = "settings";
 
     private Target target;
     private ControlClient client;
-    private JSONObject snap;
-    private AlertDialog serviceDialog;
+    private Handler ui;
     private String tab = TAB_HOME;
-    private String query = "";
-    private String filter = "all";
-    private String sort = "cpu";
-    private String stateText = "连接中…";
-    private boolean stateReady;
-    private boolean destroyed;
-    private volatile List<EndpointSelector.Pick> endpointPicks = Collections.emptyList();
-    private volatile boolean endpointProbeRunning;
-    private volatile long endpointProbeAt;
+    private JSONObject snap;
+    private String state = "connecting";
+    private String stateDetail = "";
+    private String host = "";
+    private boolean fatalShown;
+    private boolean refreshing;
 
-    private LinearLayout root;
-    private TextView hostTitle;
-    private TextView hostSub;
-    private TextView statusDot;
-    private TextView statusLabel;
-    private LinearLayout tabRow;
+    private LinearLayout pageRoot;
+    private LinearLayout barWrap;
+    private LinearLayout searchHost;
+    private EditText searchField;
+    private boolean syncingSearch;
+    private TextView topTitle, topSub;
+    private View topDot;
     private ScrollView scroll;
     private LinearLayout content;
-    private final Handler poller = new Handler(Looper.getMainLooper());
+    private LinearLayout bottomWrap;
 
-    private final Runnable poll = new Runnable() {
+    private String query = "";
+    private String procQuery = "";
+    private int procLimit = 80;
+    private String filter = "all";
+    private String sort = "cpu";
+
+    private final Runnable poller = new Runnable() {
         @Override public void run() {
-            if (destroyed) return;
-            if (client != null && client.isReady()) client.snapshot();
-            poller.postDelayed(this, 4000);
+            if (isFinishing()) return;
+            if (client != null && client.isReady() && !refreshing) {
+                refreshing = true;
+                client.snapshot();
+            }
+            ui.postDelayed(this, 3000);
         }
     };
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        I18n.apply(this);
         target = Target.parse(getIntent().getStringExtra(EXTRA_URL));
-        if (target == null) {
-            Toast.makeText(this, "配对链接无效", Toast.LENGTH_SHORT).show();
-            finish();
-            return;
-        }
+        if (b != null) tab = b.getString("tab", TAB_HOME);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
+        ui = new Handler(Looper.getMainLooper());
         buildShell();
-        if (savedInstanceState != null) {
-            String t = savedInstanceState.getString("tab", TAB_HOME);
-            if (t != null) tab = t;
-            query = savedInstanceState.getString("query", "");
-            filter = savedInstanceState.getString("filter", "all");
-            sort = savedInstanceState.getString("sort", "cpu");
+        if (target == null) {
+            toast(t("配对链接无效"));
+            return;
         }
         client = new ControlClient(this, target, this);
         client.start();
-        selectTab(tab, false);
-        render();
+        renderTab();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("tab", tab);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        destroyed = false;
-        if (client == null) {
-            client = new ControlClient(this, target, this);
-            client.start();
-        }
-        poller.removeCallbacks(poll);
-        poller.postDelayed(poll, 1200);
+        I18n.apply(this);
+        ui.removeCallbacks(poller);
+        ui.postDelayed(poller, 1200);
+        if (client != null && client.isReady()) client.snapshot();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        poller.removeCallbacks(poll);
-        // 打开远程页/切到后台时释放控制连接，避免 PC 端为一条纯控制链路持续抓屏。
-        if (!isChangingConfigurations() && client != null) {
-            client.stop();
-            client = null;
-        }
+        ui.removeCallbacks(poller);
     }
 
     @Override
     protected void onDestroy() {
-        destroyed = true;
-        poller.removeCallbacks(poll);
+        ui.removeCallbacks(poller);
         if (client != null) client.stop();
         super.onDestroy();
     }
 
-    @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-        outState.putString("tab", tab);
-        outState.putString("query", query);
-        outState.putString("filter", filter);
-        outState.putString("sort", sort);
-    }
+    private String t(String zh) { return I18n.t(this, zh); }
 
     /* ------------------------------------------------------------ 外壳 */
 
     private void buildShell() {
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
-        setContentView(root);
+        pageRoot = new LinearLayout(this);
+        pageRoot.setOrientation(LinearLayout.VERTICAL);
+        pageRoot.setBackgroundColor(Ui.BG);
+        setContentView(pageRoot);
 
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 10));
-        root.addView(top);
+        barWrap = new LinearLayout(this);
+        barWrap.setOrientation(LinearLayout.VERTICAL);
+        pageRoot.addView(barWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        buildTopBar();
+        buildSearchBar();
 
-        TextView back = Ui.centered(this, "‹", 30, Ui.TEXT, false);
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { finish(); }
-        });
-        top.addView(back, new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 42)));
-
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        hostTitle = Ui.text(this, "AILancher", 17, Ui.TEXT, true);
-        hostSub = Ui.text(this, target.display, 11, Ui.MUTED, false);
-        hostSub.setPadding(0, Ui.dp(this, 3), 0, 0);
-        titles.addView(hostTitle);
-        titles.addView(hostSub);
-        top.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        statusDot = new TextView(this);
-        statusDot.setBackground(Ui.circle(this, 0xFF3A4150, 0));
-        top.addView(statusDot, new LinearLayout.LayoutParams(Ui.dp(this, 7), Ui.dp(this, 7)));
-
-        statusLabel = Ui.text(this, "连接中…", 10.5f, Ui.MUTED, false);
-        statusLabel.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 8), 0);
-        top.addView(statusLabel);
-
-        TextView refresh = Ui.centered(this, "↻", 19, Ui.TEXT, false);
-        refresh.setBackground(Ui.circle(this, Ui.SURFACE_2, Ui.STROKE));
-        refresh.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                client.snapshot();
-                toast("正在刷新…");
-            }
-        });
-        top.addView(refresh, new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
-
-        TextView more = Ui.centered(this, "⋯", 20, Ui.MUTED, false);
-        more.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showMore(); }
-        });
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 34));
-        mlp.leftMargin = Ui.dp(this, 4);
-        top.addView(more, mlp);
-
-        tabRow = new LinearLayout(this);
-        tabRow.setOrientation(LinearLayout.HORIZONTAL);
-        tabRow.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), Ui.dp(this, 8));
-        root.addView(tabRow);
-
-        scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Ui.dp(this, 18), Ui.dp(this, 6), Ui.dp(this, 18), Ui.dp(this, 28));
-        scroll.addView(content, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new LinearLayout.LayoutParams(
+        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 28));
+        scroll = Ui.scroll(this, content);
+        pageRoot.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        buildTabs();
+        bottomWrap = new LinearLayout(this);
+        bottomWrap.setOrientation(LinearLayout.VERTICAL);
+        pageRoot.addView(bottomWrap, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rebuildBottom();
     }
 
-    private void buildTabs() {
-        tabRow.removeAllViews();
-        final String[] ids = {TAB_HOME, TAB_SERVICES, TAB_RES, TAB_REMOTE, TAB_SETTINGS};
-        String[] labels = {"概览", "服务", "资源", "远程", "设置"};
-        for (int i = 0; i < ids.length; i++) {
-            final String id = ids[i];
-            TextView t = Ui.centered(this, labels[i], 12.5f, id.equals(tab) ? Ui.ON_ACCENT : Ui.MUTED, id.equals(tab));
-            t.setBackground(Ui.pill(this, id.equals(tab) ? Ui.ACCENT : 0x0014161B,
-                    id.equals(tab) ? 0 : Ui.STROKE));
-            t.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
-            t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { selectTab(id, true); }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, Ui.dp(this, 34), 1f);
-            lp.rightMargin = i == ids.length - 1 ? 0 : Ui.dp(this, 5);
-            tabRow.addView(t, lp);
-        }
-    }
-
-    private void selectTab(String id, boolean rerender) {
-        tab = id;
-        buildTabs();
-        if (rerender) render();
-    }
-
-    /* ------------------------------------------------------------ 状态回调 */
-
-    @Override
-    public void onState(String state, String detail) {
-        stateReady = "ready".equals(state);
-        stateText = detail == null ? "" : detail;
-        if (statusLabel != null) {
-            statusLabel.setText(stateReady ? "已连接" : "连接中…");
-            statusLabel.setTextColor(stateReady ? Ui.ACCENT : Ui.MUTED);
-        }
-        if (statusDot != null) {
-            statusDot.setBackground(Ui.circle(this, stateReady ? Ui.ACCENT : 0xFF3A4150, 0));
-        }
-    }
-
-    @Override
-    public void onReady(String host) {
-        stateReady = true;
-        if (hostTitle != null) hostTitle.setText("AILancher");
-        if (hostSub != null && !TextUtils.isEmpty(host)) hostSub.setText(host);
-        if (!TextUtils.isEmpty(host)) Prefs.rename(this, target.url, host);
-        if (statusLabel != null) {
-            statusLabel.setText("已连接");
-            statusLabel.setTextColor(Ui.ACCENT);
-        }
-        if (statusDot != null) statusDot.setBackground(Ui.circle(this, Ui.ACCENT, 0));
-        client.snapshot();
-    }
-
-    @Override
-    public void onSnapshot(JSONObject s) {
-        if (s == null) return;
-        snap = s;
-        stateReady = true;
-        String h = s.optString("host", "");
-        if (!TextUtils.isEmpty(h)) {
-            hostSub.setText(h);
-            hostTitle.setText("AILancher");
-            Prefs.rename(this, target.url, h);
-        }
-        render();
-    }
-
-    @Override
-    public void onAddrs() {
-        if (destroyed) return;
-        endpointPicks = Collections.emptyList();
-        endpointProbeAt = 0;
-        if (TAB_SETTINGS.equals(tab)) render();
-    }
-
-    @Override
-    public void onFatal(String message) {
-        new AlertDialog.Builder(this)
-                .setTitle("连接已失效")
-                .setMessage(message)
-                .setPositiveButton("更换电脑", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { finish(); }
-                })
-                .setNegativeButton("关闭", null)
-                .show();
-    }
-
-    @Override
-    public void onToast(String message) {
-        if (!destroyed) toast(message);
-    }
-
-    /* ------------------------------------------------------------ 渲染入口 */
-
-    private void render() {
-        if (content == null) return;
-        int y = scroll.getScrollY();
-        content.removeAllViews();
-        if (snap == null) {
-            content.addView(waitingCard(), top(16));
-        } else if (TAB_SERVICES.equals(tab)) {
-            renderServices();
-        } else if (TAB_RES.equals(tab)) {
-            renderResources();
-        } else if (TAB_REMOTE.equals(tab)) {
-            renderRemote();
-        } else if (TAB_SETTINGS.equals(tab)) {
-            renderSettings();
-        } else {
-            renderHome();
-        }
-        final int yy = y;
-        scroll.post(new Runnable() {
-            @Override public void run() { scroll.scrollTo(0, yy); }
-        });
-    }
-
-    private View waitingCard() {
-        LinearLayout c = card();
-        c.setGravity(Gravity.CENTER);
-        c.setPadding(Ui.dp(this, 18), Ui.dp(this, 34), Ui.dp(this, 18), Ui.dp(this, 34));
-        TextView a = Ui.centered(this, "正在读取电脑…", 15, Ui.TEXT, true);
-        TextView b = Ui.centered(this, stateText, 11.5f, Ui.MUTED, false);
-        b.setPadding(0, Ui.dp(this, 8), 0, 0);
-        c.addView(a);
-        c.addView(b);
-        return c;
-    }
-
-    /* ------------------------------------------------------------ 概览 */
-
-    private void renderHome() {
-        content.addView(sectionHead("概览", "这台电脑的实时状态"), top(2));
-        JSONObject stats = snap.optJSONObject("stats");
-        JSONObject counts = snap.optJSONObject("counts");
-        String host = snap.optString("host", target.display);
-        String version = snap.optString("version", "2.0.0");
-        long uptime = (long) snap.optDouble("uptime", 0);
-
-        LinearLayout hero = card();
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF17251F, Ui.SURFACE});
-        g.setCornerRadius(Ui.dp(this, 20));
-        g.setStroke(Ui.dp(this, 1), 0xFF2C3B33);
-        hero.setBackground(g);
-        hero.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16));
-
-        LinearLayout topLine = new LinearLayout(this);
-        topLine.setOrientation(LinearLayout.HORIZONTAL);
-        topLine.setGravity(Gravity.CENTER_VERTICAL);
-        TextView kicker = Ui.text(this, "WINDOWS PC · AILANCHER", 9.5f, Ui.ACCENT, true);
-        kicker.setLetterSpacing(0.12f);
-        topLine.addView(kicker, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView online = Ui.centered(this, "● 在线", 10, Ui.ACCENT, true);
-        online.setBackground(Ui.pill(this, 0x1A46C98B, 0x3346C98B));
-        online.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
-        topLine.addView(online);
-        hero.addView(topLine);
-
-        TextView name = Ui.text(this, host, 27, Ui.TEXT, true);
-        name.setPadding(0, Ui.dp(this, 12), 0, 0);
-        hero.addView(name);
-
-        String os = snap.optString("os", "Windows");
-        TextView sub = Ui.text(this, os + "  ·  已开机 " + uptime(uptime) + "  ·  v" + version,
-                11.5f, Ui.MUTED, false);
-        sub.setPadding(0, Ui.dp(this, 6), 0, 0);
-        hero.addView(sub);
-
-        LinearLayout heroActions = new LinearLayout(this);
-        heroActions.setOrientation(LinearLayout.HORIZONTAL);
-        heroActions.setPadding(0, Ui.dp(this, 14), 0, 0);
-        TextView remote = Ui.centered(this, "打开远程桌面  ›", 12.5f, Ui.ON_ACCENT, true);
-        remote.setBackground(Ui.round(this, Ui.ACCENT, 10, 0, 0));
-        remote.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
-        remote.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openRemote(); }
-        });
-        heroActions.addView(remote, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 38)));
-        TextView rel = Ui.centered(this, "释放内存", 12.5f, Ui.TEXT, false);
-        rel.setBackground(Ui.round(this, Ui.SURFACE_2, 10, Ui.STROKE, 1));
-        rel.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
-        rel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { confirmRelease(); }
-        });
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 38));
-        rlp.leftMargin = Ui.dp(this, 8);
-        heroActions.addView(rel, rlp);
-        hero.addView(heroActions);
-        content.addView(hero, top(12));
-
-        double cpu = stats == null ? 0 : stats.optDouble("cpu", 0);
-        double memPct = stats == null ? 0 : stats.optDouble("memPct", 0);
-        long memUsed = stats == null ? 0 : stats.optLong("memUsed", 0);
-        long memTotal = stats == null ? 0 : stats.optLong("memTotal", 0);
-        double netDown = stats == null ? 0 : stats.optDouble("netDown", 0);
-        double netUp = stats == null ? 0 : stats.optDouble("netUp", 0);
-        JSONObject gpu = stats == null ? null : stats.optJSONObject("gpu");
-        double gpu3d = gpu == null ? 0 : gpu.optDouble("threeD", 0);
-        long gpuMem = gpu == null ? 0 : gpu.optLong("memUsed", 0);
-        JSONArray disks = stats == null ? null : stats.optJSONArray("disks");
-        JSONObject disk = disks == null || disks.length() == 0 ? null : disks.optJSONObject(0);
-        double diskPct = disk == null ? 0 : disk.optDouble("pct", 0);
-        long diskFree = disk == null ? 0 : disk.optLong("free", 0);
-        long diskTotal = disk == null ? 0 : disk.optLong("total", 0);
-
-        LinearLayout r1 = row();
-        r1.addView(statCard("CPU", pct(cpu), (stats == null ? 0 : stats.optInt("cores", 0)) + " 线程 · " +
-                (stats == null ? "" : shortName(stats.optString("cpuName", ""))), cpu, Ui.ACCENT), weight(1, 0));
-        r1.addView(statCard("内存", pct(memPct), bytes(memUsed) + " / " + bytes(memTotal), memPct, Ui.BLUE),
-                weight(1, 8));
-        content.addView(r1, top(10));
-
-        LinearLayout r2 = row();
-        r2.addView(statCard("GPU", gpu == null ? "—" : pct(gpu3d),
-                gpu == null ? "未检测到独显" : shortName(gpu.optString("name", "")) + " · " + bytes(gpuMem), gpu3d, 0xFFB07CF6),
-                weight(1, 0));
-        r2.addView(statCard("网络", "↓ " + rate(netDown), "↑ " + rate(netUp), -1, 0xFF48C7D8),
-                weight(1, 8));
-        content.addView(r2, top(8));
-
-        int total = counts == null ? 0 : counts.optInt("total", 0);
-        int running = counts == null ? 0 : counts.optInt("running", 0);
-        LinearLayout r3 = row();
-        r3.addView(statCard("磁盘", bytes(diskFree) + " 可用", bytes(diskTotal) + " · 已用 " + pct(diskPct), diskPct, 0xFFF2A93B),
-                weight(1, 0));
-        r3.addView(statCard("服务", running + " / " + total, running == total && total > 0 ? "全部运行中" : "有服务未运行",
-                total <= 0 ? -1 : running * 100.0 / total, Ui.ACCENT), weight(1, 8));
-        content.addView(r3, top(8));
-
-        content.addView(sectionTitle("正在运行", "" + running), top(24));
-        JSONArray services = snap.optJSONArray("services");
-        int shown = 0;
-        if (services != null) {
-            for (int i = 0; i < services.length() && shown < 4; i++) {
-                JSONObject s = services.optJSONObject(i);
-                if (s == null || !"running".equals(s.optString("state"))) continue;
-                content.addView(serviceRow(s, true), top(8));
-                shown++;
+    private void buildTopBar() {
+        barWrap.removeAllViews();
+        LinearLayout bar = Ui.row(this);
+        bar.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 6));
+        bar.addView(Ui.iconButton(this, R.drawable.ic_back, Ui.TEXT, 44f, new View.OnClickListener() {
+            @Override public void onClick(View v) { finish(); }
+        }));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout nameRow = Ui.row(this);
+        topDot = new View(this);
+        topDot.setBackground(Ui.circle(this, Ui.FAINT, 0));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(this, 8), Ui.dp(this, 8));
+        dlp.rightMargin = Ui.dp(this, 7);
+        nameRow.addView(topDot, dlp);
+        topTitle = Ui.title(this, target == null ? "AILancher" : target.display, 17.5f, Ui.TEXT);
+        topTitle.setSingleLine(true);
+        topTitle.setEllipsize(TextUtils.TruncateAt.END);
+        nameRow.addView(topTitle);
+        col.addView(nameRow);
+        topSub = Ui.text(this, t("连接中…"), 11.5f, Ui.MUTED, false);
+        topSub.setSingleLine(true);
+        topSub.setEllipsize(TextUtils.TruncateAt.END);
+        topSub.setPadding(0, Ui.dp(this, 3), 0, 0);
+        col.addView(topSub);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        clp.leftMargin = Ui.dp(this, 4);
+        bar.addView(col, clp);
+        bar.addView(Ui.iconButton(this, R.drawable.ic_refresh, Ui.MUTED, 42f, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (client != null && client.isReady()) client.snapshot();
+                else toast(t("尚未连接电脑"));
             }
-        }
-        if (shown == 0) {
-            LinearLayout empty = card();
-            empty.setPadding(Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18));
-            empty.addView(Ui.text(this, "没有正在运行的服务", 13, Ui.MUTED, false));
-            content.addView(empty, top(8));
-        }
+        }));
+        bar.addView(Ui.iconButton(this, R.drawable.ic_settings, Ui.MUTED, 42f, new View.OnClickListener() {
+            @Override public void onClick(View v) { openSettings(); }
+        }));
+        barWrap.addView(bar);
     }
 
-    /* ------------------------------------------------------------ 服务 */
-
-    private void renderServices() {
-        content.addView(sectionHead("服务", "启停、重启与日志"), top(2));
-
-        LinearLayout searchRow = new LinearLayout(this);
-        searchRow.setOrientation(LinearLayout.HORIZONTAL);
-        searchRow.setGravity(Gravity.CENTER_VERTICAL);
-        final EditText search = new EditText(this);
-        search.setSingleLine(true);
-        search.setHint("搜索服务名称或 ID");
-        search.setText(query);
-        search.setTextColor(Ui.TEXT);
-        search.setHintTextColor(Ui.FAINT);
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        search.setBackground(Ui.round(this, Ui.SURFACE, 12, Ui.STROKE, 1));
-        search.setPadding(Ui.dp(this, 13), 0, Ui.dp(this, 10), 0);
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        search.setInputType(InputType.TYPE_CLASS_TEXT);
-        search.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent event) {
-                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
-                    query = search.getText().toString().trim();
-                    render();
-                    return true;
-                }
-                return false;
-            }
-        });
-        search.addTextChangedListener(new TextWatcher() {
+    /** 常驻搜索栏（位于标题栏下方，独立于 content，快照刷新不会销毁它，输入时不丢焦点/键盘）。 */
+    private void buildSearchBar() {
+        searchHost = new LinearLayout(this);
+        searchHost.setOrientation(LinearLayout.VERTICAL);
+        searchHost.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), Ui.dp(this, 8));
+        searchHost.setVisibility(View.GONE);
+        LinearLayout sb = Ui.row(this);
+        sb.setBackground(Ui.round(this, Ui.SURFACE_2, 999, 0, 0));
+        sb.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 4), 0);
+        sb.addView(Ui.icon(this, R.drawable.ic_search, 18, Ui.FAINT));
+        searchField = new EditText(this);
+        searchField.setHintTextColor(Ui.FAINT);
+        searchField.setTextColor(Ui.TEXT);
+        searchField.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        searchField.setSingleLine(true);
+        searchField.setBackground(null);
+        searchField.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 4), 0);
+        searchField.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        searchField.setInputType(InputType.TYPE_CLASS_TEXT);
+        searchField.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable s) {
-                if (s.length() == 0 && !query.isEmpty()) {
-                    query = "";
-                    render();
-                }
+                if (syncingSearch) return;
+                onSearchText(s == null ? "" : s.toString());
             }
         });
-        searchRow.addView(search, new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1f));
-        TextView searchBtn = Ui.centered(this, "搜索", 12, Ui.ACCENT, true);
-        searchBtn.setBackground(Ui.round(this, Ui.SURFACE_2, 12, Ui.STROKE, 1));
-        searchBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                query = search.getText().toString().trim();
-                render();
-            }
-        });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 42));
-        slp.leftMargin = Ui.dp(this, 7);
-        searchRow.addView(searchBtn, slp);
-        content.addView(searchRow, top(12));
-
-        LinearLayout filters = new LinearLayout(this);
-        filters.setOrientation(LinearLayout.HORIZONTAL);
-        String[] fids = {"all", "running", "stopped"};
-        String[] flabels = {"全部", "运行中", "已停止"};
-        for (int i = 0; i < fids.length; i++) {
-            final String id = fids[i];
-            TextView t = Ui.centered(this, flabels[i], 11.5f, id.equals(filter) ? Ui.ACCENT : Ui.MUTED,
-                    id.equals(filter));
-            t.setBackground(Ui.pill(this, id.equals(filter) ? 0x1A46C98B : 0x0014161B,
-                    id.equals(filter) ? 0x3346C98B : Ui.STROKE));
-            t.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
-            t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { filter = id; render(); }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 30));
-            lp.rightMargin = Ui.dp(this, 6);
-            filters.addView(t, lp);
-        }
-        content.addView(filters, top(10));
-
-        JSONArray services = snap.optJSONArray("services");
-        int n = 0;
-        if (services != null) {
-            for (int i = 0; i < services.length(); i++) {
-                JSONObject s = services.optJSONObject(i);
-                if (s == null || !matches(s)) continue;
-                content.addView(serviceRow(s, false), top(8));
-                n++;
-            }
-        }
-        if (n == 0) {
-            LinearLayout empty = card();
-            empty.setPadding(Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20));
-            empty.addView(Ui.text(this, query.isEmpty() ? "没有符合条件的服务" : "没有找到“" + query + "”",
-                    13, Ui.MUTED, false));
-            content.addView(empty, top(10));
-        }
-        TextView foot = Ui.text(this, "共 " + (services == null ? 0 : services.length()) + " 个服务 · 数据每 4 秒刷新",
-                10.5f, Ui.FAINT, false);
-        content.addView(foot, top(16));
+        sb.addView(searchField, new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1f));
+        sb.addView(Ui.iconButton(this, R.drawable.ic_close, Ui.FAINT, 36f, new View.OnClickListener() {
+            @Override public void onClick(View v) { setSearchText(""); }
+        }));
+        searchHost.addView(sb);
+        barWrap.addView(searchHost);
     }
 
-    private boolean matches(JSONObject s) {
+    /** 同步搜索栏可见性 / 提示 / 文本（仅切页或清空时调用，不打断输入）。 */
+    private void updateSearchBar() {
+        if (searchHost == null || searchField == null) return;
+        boolean show = TAB_SERVICES.equals(tab) || TAB_RES.equals(tab);
+        searchHost.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        boolean svc = TAB_SERVICES.equals(tab);
+        String want = svc ? (query == null ? "" : query) : (procQuery == null ? "" : procQuery);
+        syncingSearch = true;
+        searchField.setHint(svc ? t("搜索服务") : t("搜索进程名 / PID / 服务…"));
+        if (!want.equals(searchField.getText().toString())) {
+            searchField.setText(want);
+            searchField.setSelection(searchField.getText().length());
+        }
+        syncingSearch = false;
+    }
+
+    private void setSearchText(String s) {
+        if (searchField == null) return;
+        syncingSearch = true;
+        searchField.setText(s == null ? "" : s);
+        if (s != null && !s.isEmpty()) searchField.setSelection(searchField.getText().length());
+        syncingSearch = false;
+        onSearchText(s == null ? "" : s);
+    }
+
+    private void onSearchText(String s) {
+        String q = s.trim();
+        if (TAB_SERVICES.equals(tab)) {
+            if (q.equals(query)) return;
+            query = q;
+            renderTab();
+        } else if (TAB_RES.equals(tab)) {
+            if (q.equals(procQuery)) return;
+            procQuery = q;
+            procLimit = 80;
+            renderTab();
+        }
+    }
+
+    private void updateTopBar() {
+        if (topSub == null) return;
+        boolean ready = client != null && client.isReady();
+        int color = ready ? Ui.OK : ("connecting".equals(state) ? Ui.WARN : Ui.FAINT);
+        if (topDot != null) topDot.setBackground(Ui.circle(this, color, 0));
+        String endpoint = client == null ? "" : client.currentEndpoint();
+        if (endpoint.isEmpty() && target != null) endpoint = lastEndpoint();
+        if (ready) {
+            StringBuilder sb = new StringBuilder(t("已连接"));
+            if (!endpoint.isEmpty()) sb.append(" · ").append(endpoint);
+            if (client != null && client.rtt() > 0) sb.append(" · ").append(client.rtt()).append(" ms");
+            topSub.setText(sb.toString());
+        } else if ("connecting".equals(state)) {
+            topSub.setText(t("连接中…"));
+        } else {
+            topSub.setText(t("连接中断，重连中…"));
+        }
+        String name = host;
+        if (name == null || name.isEmpty()) {
+            name = client != null && !client.hostName().isEmpty() ? client.hostName()
+                    : (target == null ? "AILancher" : target.display);
+        }
+        topTitle.setText(name);
+    }
+
+    private String lastEndpoint() {
+        if (target == null) return "";
+        for (Prefs.Host h : Prefs.hosts(this)) {
+            if (target.url.equals(h.url) || target.code.equals(Target.parse(h.url) == null ? "" : Target.parse(h.url).code))
+                return h.lastEndpoint == null ? "" : h.lastEndpoint;
+        }
+        return "";
+    }
+
+    private void rebuildBottom() {
+        bottomWrap.removeAllViews();
+        String[] ids = {TAB_HOME, TAB_SERVICES, TAB_RES, "remote"};
+        String[] labels = {t("概览"), t("服务"), t("资源"), t("远程")};
+        int[] icons = {R.drawable.ic_home, R.drawable.ic_services, R.drawable.ic_resources, R.drawable.ic_remote};
+        bottomWrap.addView(Ui.bottomNav(this, ids, labels, icons, tab, new Ui.OnNav() {
+            @Override public void onNav(String id) {
+                if ("remote".equals(id)) { openRemote(); return; }
+                switchTab(id);
+            }
+        }));
+        View line = new View(this);
+        line.setBackgroundColor(Ui.SURFACE_2);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.6f)));
+        bottomWrap.addView(line, llp);
+    }
+
+    private void switchTab(String id) {
+        tab = id;
+        query = "";
+        procQuery = "";
+        filter = "all";
+        if (searchField != null) {
+            searchField.clearFocus();
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(searchField.getWindowToken(), 0);
+        }
+        scroll.scrollTo(0, 0);
+        rebuildBottom();
+        renderTab();
+    }
+
+    private void openSettings() {
+        if (target == null) return;
+        Intent i = new Intent(this, SettingsActivity.class);
+        i.putExtra(SettingsActivity.EXTRA_URL, target.url);
+        startActivity(i);
+    }
+
+    private void openHistory() {
+        if (target == null) return;
+        Intent i = new Intent(this, HistoryActivity.class);
+        i.putExtra(HistoryActivity.EXTRA_URL, target.url);
+        startActivity(i);
+    }
+
+    private void openHardware() {
+        if (target == null) return;
+        Intent i = new Intent(this, HardwareActivity.class);
+        i.putExtra(HardwareActivity.EXTRA_URL, target.url);
+        startActivity(i);
+    }
+
+    private void openRemote() {
+        if (target == null) return;
+        Intent i = new Intent(this, RemoteActivity.class);
+        i.putExtra(RemoteActivity.EXTRA_URL, target.url);
+        startActivity(i);
+    }
+
+    /* ------------------------------------------------------------ 控制层回调 */
+
+    @Override
+    public void onState(String st, String detail) {
+        state = st;
+        stateDetail = detail == null ? "" : detail;
+        updateTopBar();
+    }
+
+    @Override
+    public void onReady(String name) {
+        host = name;
+        state = "ready";
+        updateTopBar();
+        if (client != null) {
+            // 连上电脑即缓存电脑端 token / 镜像站配置，设置页同步开关开启时直接生效
+            client.request("settings", null, new ControlClient.Callback() {
+                @Override public void onResult(boolean ok, JSONObject data, String error) {
+                    if (ok && data != null) Prefs.cachePcSettings(DashboardActivity.this, data);
+                }
+            });
+            client.snapshot();
+        }
+    }
+
+    @Override
+    public void onSnapshot(JSONObject snapshot) {
+        refreshing = false;
+        snap = snapshot;
+        String h = snapshot.optString("host", "");
+        if (!h.isEmpty()) host = h;
+        updateTopBar();
+        renderTab();
+    }
+
+    @Override public void onAddrs() { }
+    @Override public void onToast(String message) { toast(friendly(message)); }
+
+    @Override
+    public void onFatal(String message) {
+        if (fatalShown) return;
+        fatalShown = true;
+        Ui.dialog(this, t("连接失败"), friendly(message), t("更换电脑"), t("关闭"), new Runnable() {
+            @Override public void run() { finish(); }
+        }).show();
+    }
+
+    /* ------------------------------------------------------------ 内容渲染 */
+
+    private void renderTab() {
+        if (content == null) return;
+        updateSearchBar();
+        int y = scroll.getScrollY();
+        content.removeAllViews();
+        if (TAB_HOME.equals(tab)) renderHome();
+        else if (TAB_SERVICES.equals(tab)) renderServices();
+        else renderResources();
+        scroll.post(new Runnable() {
+            @Override public void run() { scroll.scrollTo(0, Math.min(y, scroll.getChildAt(0) == null ? 0 : scroll.getChildAt(0).getHeight() - scroll.getHeight())); }
+        });
+    }
+
+    private LinearLayout.LayoutParams lpTop(int topDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, topDp);
+        return lp;
+    }
+
+    private void addHeader(String title, String trailing) {
+        LinearLayout row = Ui.row(this);
+        TextView t = Ui.title(this, title, 25, Ui.TEXT);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (trailing != null && !trailing.isEmpty()) row.addView(Ui.text(this, trailing, 12, Ui.MUTED, false));
+        content.addView(row);
+    }
+
+    private void addSection(String label) {
+        TextView s = Ui.sectionLabel(this, label);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 22);
+        content.addView(s, lp);
+    }
+
+    /* ---------------------------- 概览 */
+
+    private void renderHome() {
+        if (snap == null) {
+            addHeader(t("概览"), null);
+            LinearLayout wait = Ui.card(this);
+            wait.setGravity(Gravity.CENTER_HORIZONTAL);
+            wait.setPadding(Ui.dp(this, 18), Ui.dp(this, 42), Ui.dp(this, 18), Ui.dp(this, 42));
+            wait.addView(Ui.icon(this, R.drawable.ic_cloud, 30, Ui.FAINT));
+            TextView tv = Ui.centered(this, t("连接中…"), 14, Ui.MUTED, false);
+            tv.setPadding(0, Ui.dp(this, 10), 0, 0);
+            wait.addView(tv);
+            content.addView(wait, lpTop(16));
+            return;
+        }
+
+        JSONObject stats = snap.optJSONObject("stats");
+        JSONObject counts = snap.optJSONObject("counts");
+        int total = counts == null ? 0 : counts.optInt("total", 0);
+        int running = counts == null ? 0 : counts.optInt("running", 0);
+
+        addHeader(host == null || host.isEmpty() ? t("概览") : host, "");
+        TextView ver = Ui.text(this, snap.optString("os", "Windows") + " · AILancher " + snap.optString("version", "—"), 12, Ui.MUTED, false);
+        ver.setPadding(0, Ui.dp(this, 4), 0, 0);
+        content.addView(ver);
+
+        // 连接卡片（当前 IP 回显）
+        LinearLayout hero = Ui.card(this);
+        LinearLayout heroTop = Ui.row(this);
+        LinearLayout endpointCol = new LinearLayout(this);
+        endpointCol.setOrientation(LinearLayout.VERTICAL);
+        TextView lbl = Ui.sectionLabel(this, t("当前连接"));
+        endpointCol.addView(lbl);
+        String ep = client == null ? "" : client.currentEndpoint();
+        if (ep == null || ep.isEmpty()) ep = lastEndpoint();
+        if (ep == null || ep.isEmpty()) ep = "—";
+        TextView epv = Ui.text(this, ep, 20, Ui.TEXT, true);
+        epv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        epv.setPadding(0, Ui.dp(this, 7), 0, 0);
+        endpointCol.addView(epv);
+        heroTop.addView(endpointCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout tr = new LinearLayout(this);
+        tr.setOrientation(LinearLayout.VERTICAL);
+        tr.setGravity(Gravity.END);
+        TextView status = Ui.text(this, t("已连接"), 12, Ui.OK, true);
+        tr.addView(status);
+        int rtt = client == null ? -1 : client.rtt();
+        TextView lat = Ui.text(this, rtt > 0 ? rtt + " ms" : "—", 12, Ui.MUTED, false);
+        lat.setPadding(0, Ui.dp(this, 5), 0, 0);
+        tr.addView(lat);
+        heroTop.addView(tr);
+        hero.addView(heroTop);
+        hero.addView(Ui.divider(this), lpTop(13));
+
+        LinearLayout quick = Ui.row(this);
+        quick.setPadding(0, Ui.dp(this, 12), 0, 0);
+        quick.addView(Ui.button(this, R.drawable.ic_refresh, t("刷新"), Ui.BTN_TONAL, new View.OnClickListener() {
+            @Override public void onClick(View v) { if (client != null) client.snapshot(); }
+        }), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
+        quick.addView(Ui.hspace(this, 8));
+        quick.addView(Ui.button(this, R.drawable.ic_download, t("检查更新"), Ui.BTN_OUTLINED, new View.OnClickListener() {
+            @Override public void onClick(View v) { checkUpdates(); }
+        }), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
+        hero.addView(quick);
+        content.addView(hero, lpTop(14));
+
+        // 核心指标 2x2
+        if (stats != null) {
+            double cpu = stats.optDouble("cpu", 0);
+            long memUsed = stats.optLong("memUsed", 0), memTotal = stats.optLong("memTotal", 0);
+            double memPct = stats.optDouble("memPct", memTotal > 0 ? memUsed * 100.0 / memTotal : 0);
+            double netDown = stats.optDouble("netDown", 0), netUp = stats.optDouble("netUp", 0);
+            JSONObject gpu = stats.optJSONObject("gpu");
+
+            LinearLayout r1 = Ui.row(this);
+            r1.addView(statCard(t("处理器"), pct(cpu), t("核心") + " " + stats.optInt("cores", 0) + tempSuffix(stats.optDouble("cpuTemp", 0)),
+                    cpu, Ui.PRIMARY, TAB_RES), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            r1.addView(Ui.hspace(this, 10));
+            r1.addView(statCard(t("内存"), pct(memPct), bytes(memUsed) + " / " + bytes(memTotal), memPct, Ui.BLUE, TAB_RES),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            content.addView(r1, lpTop(12));
+
+            LinearLayout r2 = Ui.row(this);
+            r2.addView(statCard(t("网络"), pct(0), "↓ " + rate(netDown) + "  ↑ " + rate(netUp), 0, Ui.OK, TAB_RES), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            r2.addView(Ui.hspace(this, 10));
+            String gpuVal = gpu == null ? "—" : pct(gpu.optDouble("threeD", 0));
+            String gpuSub = gpu == null ? t("未检测到 GPU") : bytes(gpu.optLong("memUsed", 0)) + " / " + bytes(gpu.optLong("memTotal", 0));
+            r2.addView(statCard(t("显卡"), gpuVal, gpuSub, gpu == null ? 0 : gpu.optDouble("threeD", 0), Ui.WARN, TAB_RES),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            content.addView(r2, lpTop(10));
+        }
+
+        // 服务概览
+        addSection(t("服务"));
+        LinearLayout svc = Ui.card(this);
+        LinearLayout svcTop = Ui.row(this);
+        LinearLayout svcCol = new LinearLayout(this);
+        svcCol.setOrientation(LinearLayout.VERTICAL);
+        svcCol.addView(Ui.text(this, running + " / " + total, 22, Ui.TEXT, true));
+        TextView svcSub = Ui.text(this, t("运行中"), 12, Ui.MUTED, false);
+        svcSub.setPadding(0, Ui.dp(this, 3), 0, 0);
+        svcCol.addView(svcSub);
+        svcTop.addView(svcCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        svcTop.addView(Ui.button(this, 0, t("查看服务"), Ui.BTN_TONAL, new View.OnClickListener() {
+            @Override public void onClick(View v) { switchTab(TAB_SERVICES); }
+        }));
+        svc.addView(svcTop);
+        int updates = updateCount();
+        if (updates > 0) {
+            TextView up = Ui.text(this, updates + " " + t("个服务有更新"), 12.5f, Ui.WARN, true);
+            up.setPadding(0, Ui.dp(this, 12), 0, 0);
+            svc.addView(up);
+        }
+        content.addView(svc, lpTop(10));
+
+        // Top 进程
+        JSONArray procs = snap.optJSONArray("procs");
+        if (procs != null && procs.length() > 0) {
+            addSection(t("占用最高的进程"));
+            LinearLayout pc = Ui.card(this);
+            pc.setPadding(Ui.dp(this, 18), Ui.dp(this, 6), Ui.dp(this, 18), Ui.dp(this, 6));
+            int n = Math.min(5, procs.length());
+            for (int i = 0; i < n; i++) {
+                JSONObject p = procs.optJSONObject(i);
+                if (p == null) continue;
+                pc.addView(procRow(p, false));
+            }
+            pc.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { switchTab(TAB_RES); }
+            });
+            content.addView(pc, lpTop(10));
+        }
+    }
+
+    private View statCard(String label, String value, String sub, double pct, int color, final String goTab) {
+        LinearLayout c = Ui.cardClickable(this, new View.OnClickListener() {
+            @Override public void onClick(View v) { switchTab(goTab); }
+        });
+        c.setPadding(Ui.dp(this, 15), Ui.dp(this, 14), Ui.dp(this, 15), Ui.dp(this, 14));
+        LinearLayout top = Ui.row(this);
+        top.addView(Ui.text(this, label, 12, Ui.MUTED, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(Ui.icon(this, R.drawable.ic_chevron, 14, Ui.FAINT));
+        c.addView(top);
+        TextView v = Ui.text(this, value, 21, Ui.TEXT, true);
+        v.setPadding(0, Ui.dp(this, 8), 0, 0);
+        c.addView(v);
+        TextView s = Ui.text(this, sub, 11, Ui.FAINT, false);
+        s.setSingleLine(true);
+        s.setEllipsize(TextUtils.TruncateAt.END);
+        s.setPadding(0, Ui.dp(this, 4), 0, 0);
+        c.addView(s);
+        if (color != Ui.OK && pct > 0) {
+            Ui.Meter m = new Ui.Meter(this);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 6));
+            mlp.topMargin = Ui.dp(this, 10);
+            c.addView(m, mlp);
+            m.set((float) pct, color);
+        }
+        return c;
+    }
+
+    private String tempSuffix(double temp) {
+        if (temp <= 0) return "";
+        return " · " + String.format(Locale.US, "%.0f°C", temp);
+    }
+
+    private int updateCount() {
+        JSONArray arr = snap == null ? null : snap.optJSONArray("services");
+        if (arr == null) return 0;
+        int n = 0;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject s = arr.optJSONObject(i);
+            JSONObject u = s == null ? null : s.optJSONObject("update");
+            if (u != null && u.optBoolean("available", false)) n++;
+        }
+        return n;
+    }
+
+    private void checkUpdates() {
+        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        client.request("check-updates", null, new ControlClient.Callback() {
+            @Override public void onResult(boolean ok, JSONObject data, String error) {
+                if (!ok) { toast(t("操作失败") + "：" + friendly(error)); return; }
+                openCheckDialog();
+                ui.postDelayed(new Runnable() {
+                    @Override public void run() { if (client != null && client.isReady()) client.snapshot(); }
+                }, 1800);
+            }
+        });
+    }
+
+    /** 检查更新进度：逐服务展示 等待/检查中/已是最新/有更新/失败，直到全部结束。 */
+    private void openCheckDialog() {
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackground(Ui.round(this, Ui.SURFACE_3, 28, 0, 0));
+        shell.setPadding(Ui.dp(this, 22), Ui.dp(this, 20), Ui.dp(this, 22), Ui.dp(this, 14));
+        shell.addView(Ui.title(this, t("检查更新"), 19, Ui.TEXT));
+        final TextView sub = Ui.text(this, t("正在检查更新…"), 12, Ui.MUTED, false);
+        sub.setPadding(0, Ui.dp(this, 6), 0, 0);
+        shell.addView(sub);
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sc = new ScrollView(this);
+        sc.addView(list, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 10);
+        shell.addView(sc, slp);
+        LinearLayout acts = Ui.row(this);
+        acts.setGravity(Gravity.END);
+        acts.addView(Ui.textButton(this, t("关闭"), new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); }
+        }));
+        shell.addView(acts);
+        d.setContentView(shell);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(Math.min(Ui.dp(this, 360), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 32)),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = 0.55f;
+            w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setAttributes(lp);
+        }
+        d.show();
+        final Handler h = new Handler(Looper.getMainLooper());
+        final int[] idle = {0};
+        final Runnable[] pollRef = new Runnable[1];
+        final Runnable poll = new Runnable() {
+            @Override public void run() {
+                if (!d.isShowing() || isFinishing()) return;
+                if (client == null || !client.isReady()) { d.dismiss(); return; }
+                client.request("check-status", null, new ControlClient.Callback() {
+                    @Override public void onResult(boolean ok, JSONObject data, String error) {
+                        if (!ok || data == null) { h.postDelayed(pollRef[0], 900); return; }
+                        boolean running = data.optBoolean("running", false);
+                        int total = data.optInt("total", 0), done = data.optInt("done", 0);
+                        if (running) sub.setText(t("正在检查") + " " + done + " / " + total);
+                        else if (total == 0) sub.setText(t("没有配置更新源的服务"));
+                        else sub.setText(t("检查完成") + " · " + done + " / " + total);
+                        list.removeAllViews();
+                        JSONArray items = data.optJSONArray("items");
+                        JSONArray svcs = snap == null ? null : snap.optJSONArray("services");
+                        if (items != null && items.length() > 0) {
+                            for (int i = 0; i < items.length(); i++) {
+                                JSONObject it = items.optJSONObject(i);
+                                if (it == null) continue;
+                                String id = it.optString("id", "");
+                                String status = it.optString("status", "pending");
+                                String name = id;
+                                if (svcs != null) {
+                                    for (int k = 0; k < svcs.length(); k++) {
+                                        JSONObject s = svcs.optJSONObject(k);
+                                        if (s != null && id.equalsIgnoreCase(s.optString("id", ""))) {
+                                            name = s.optString("name", id);
+                                            break;
+                                        }
+                                    }
+                                }
+                                String right;
+                                int color = Ui.MUTED;
+                                if ("checking".equals(status)) { right = t("检查中…"); color = Ui.BLUE; }
+                                else if ("pending".equals(status)) { right = t("等待中"); }
+                                else if ("cancelled".equals(status)) { right = t("已取消"); }
+                                else if ("error".equals(status)) { right = t("检查失败"); color = Ui.DANGER; }
+                                else {
+                                    if (it.optBoolean("available", false)) {
+                                        String cur = it.optString("current", ""), lat = it.optString("latest", "");
+                                        right = (cur.isEmpty() ? "" : cur + " → ") + lat;
+                                        color = Ui.WARN;
+                                    } else {
+                                        right = t("已是最新");
+                                        color = Ui.OK;
+                                    }
+                                }
+                                list.addView(checkItemRow(name, right, color));
+                            }
+                        } else if (running && svcs != null) {
+                            for (int i = 0; i < svcs.length(); i++) {
+                                JSONObject s = svcs.optJSONObject(i);
+                                if (s != null) list.addView(checkItemRow(s.optString("name", ""), t("等待中"), Ui.MUTED));
+                            }
+                        }
+                        // 列表短就贴合内容收缩，长（>6 行）才固定可滚动高度
+                        LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) sc.getLayoutParams();
+                        slp.height = list.getChildCount() > 6 ? Ui.dp(DashboardActivity.this, 320)
+                                : ViewGroup.LayoutParams.WRAP_CONTENT;
+                        sc.setLayoutParams(slp);
+                        if (running) {
+                            idle[0] = 0;
+                            h.postDelayed(pollRef[0], 700);
+                        } else {
+                            idle[0]++;
+                            if (idle[0] <= 3) h.postDelayed(pollRef[0], 1000);
+                        }
+                    }
+                }, 15000);
+            }
+        };
+        pollRef[0] = poll;
+        h.postDelayed(poll, 350);
+    }
+
+    private LinearLayout checkItemRow(String name, String right, int color) {
+        LinearLayout r = Ui.row(this);
+        r.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        TextView nv = Ui.text(this, name, 13.5f, Ui.TEXT, true);
+        nv.setSingleLine(true);
+        nv.setEllipsize(TextUtils.TruncateAt.END);
+        r.addView(nv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView rv = Ui.text(this, right, 12, color, true);
+        rv.setSingleLine(true);
+        r.addView(rv);
+        return r;
+    }
+
+    private void installAll() {
+        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        client.request("install-all", null, new ControlClient.Callback() {
+            @Override public void onResult(boolean ok, JSONObject data, String error) {
+                if (!ok) { toast(t("操作失败") + "：" + friendly(error)); return; }
+                int started = data == null ? 0 : data.optInt("started", 0);
+                toast(started > 0 ? t("正在更新") + " " + started + " " + t("个服务") : t("没有可更新的服务"));
+                if (started > 0) ui.postDelayed(new Runnable() {
+                    @Override public void run() { if (client != null && client.isReady()) client.snapshot(); }
+                }, 1500);
+            }
+        });
+    }
+
+    private void stopAll() {
+        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        Ui.confirm(this, t("停止全部服务"), t("所有正在运行的服务都会被停止"), t("停止全部"), new Runnable() {
+            @Override public void run() {
+                client.request("stop-all", null, new ControlClient.Callback() {
+                    @Override public void onResult(boolean ok, JSONObject data, String error) {
+                        toast(ok ? t("已停止全部服务") : t("操作失败") + "：" + friendly(error));
+                        if (ok) ui.postDelayed(new Runnable() {
+                            @Override public void run() { if (client != null) client.snapshot(); }
+                        }, 900);
+                    }
+                });
+            }
+        });
+    }
+
+    /* ---------------------------- 服务 */
+
+    private void renderServices() {
+        if (snap == null) {
+            addHeader(t("服务"), null);
+            LinearLayout wait = Ui.card(this);
+            wait.setGravity(Gravity.CENTER);
+            wait.setPadding(Ui.dp(this, 18), Ui.dp(this, 38), Ui.dp(this, 18), Ui.dp(this, 38));
+            wait.addView(Ui.text(this, t("正在读取电脑…"), 14, Ui.MUTED, false));
+            content.addView(wait, lpTop(16));
+            return;
+        }
+        JSONArray arr = snap.optJSONArray("services");
+        JSONObject counts = snap.optJSONObject("counts");
+        int total = counts == null ? (arr == null ? 0 : arr.length()) : counts.optInt("total", 0);
+        int running = counts == null ? 0 : counts.optInt("running", 0);
+
+        LinearLayout head = Ui.row(this);
+        LinearLayout hcol = new LinearLayout(this);
+        hcol.setOrientation(LinearLayout.VERTICAL);
+        hcol.addView(Ui.title(this, t("服务"), 25, Ui.TEXT));
+        TextView hsub = Ui.text(this, running + " / " + total + " " + t("运行中"), 12, Ui.MUTED, false);
+        hsub.setPadding(0, Ui.dp(this, 4), 0, 0);
+        hcol.addView(hsub);
+        head.addView(hcol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(Ui.iconButton(this, R.drawable.ic_download, Ui.PRIMARY, 40f, new View.OnClickListener() {
+            @Override public void onClick(View v) { checkUpdates(); }
+        }));
+        head.addView(Ui.iconButton(this, R.drawable.ic_bolt, Ui.PRIMARY, 40f, new View.OnClickListener() {
+            @Override public void onClick(View v) { installAll(); }
+        }));
+        content.addView(head);
+
+        // 过滤 chips
+        LinearLayout filters = Ui.row(this);
+        filters.setPadding(0, Ui.dp(this, 6), 0, 0);
+        String[] fids = {"all", "running", "stopped", "update"};
+        String[] flabels = {t("全部"), t("运行中"), t("已停止"), t("有更新")};
+        for (int i = 0; i < fids.length; i++) {
+            final String id = fids[i];
+            TextView chip = Ui.chip(this, flabels[i], id.equals(filter), new View.OnClickListener() {
+                @Override public void onClick(View v) { filter = id; renderTab(); }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 34));
+            lp.rightMargin = Ui.dp(this, 7);
+            filters.addView(chip, lp);
+        }
+        content.addView(filters);
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        int shown = 0;
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject s = arr.optJSONObject(i);
+                if (s == null || !matchesService(s)) continue;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.topMargin = Ui.dp(this, 10);
+                list.addView(serviceCard(s), lp);
+                shown++;
+            }
+        }
+        content.addView(list, lpTop(2));
+        if (shown == 0) {
+            LinearLayout empty = Ui.card(this);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(Ui.dp(this, 18), Ui.dp(this, 34), Ui.dp(this, 18), Ui.dp(this, 34));
+            empty.addView(Ui.text(this, query.isEmpty() ? t("没有服务") : t("没有找到匹配的服务"), 14, Ui.MUTED, false));
+            content.addView(empty, lpTop(14));
+        }
+    }
+
+    private boolean matchesService(JSONObject s) {
         String st = s.optString("state", "");
+        JSONObject u = s.optJSONObject("update");
         if ("running".equals(filter) && !"running".equals(st)) return false;
         if ("stopped".equals(filter) && !("stopped".equals(st) || "error".equals(st))) return false;
-        if (query.isEmpty()) return true;
+        if ("update".equals(filter) && (u == null || !u.optBoolean("available", false))) return false;
+        if (query == null || query.isEmpty()) return true;
         String q = query.toLowerCase(Locale.ROOT);
         return s.optString("name", "").toLowerCase(Locale.ROOT).contains(q)
                 || s.optString("id", "").toLowerCase(Locale.ROOT).contains(q)
                 || s.optString("subtitle", "").toLowerCase(Locale.ROOT).contains(q);
     }
 
-    private View serviceRow(final JSONObject s, boolean compact) {
+    private LinearLayout serviceCard(final JSONObject s) {
         final String id = s.optString("id", "");
+        final String name = s.optString("name", id);
         String st = s.optString("state", "stopped");
-        LinearLayout c = card();
-        c.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        JSONObject update = s.optJSONObject("update");
+        LinearLayout c = Ui.cardClickable(this, new View.OnClickListener() {
+            @Override public void onClick(View v) { openDetail(s); }
+        });
+        c.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 13));
 
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView icon = Ui.centered(this, first(s.optString("name", "?")), 15, Ui.ACCENT, true);
-        icon.setBackground(Ui.round(this, 0xFF1D2B25, 11, 0x3346C98B, 1));
-        head.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38)));
+        LinearLayout top = Ui.row(this);
+        FrameLayout av = new FrameLayout(this);
+        av.setBackground(Ui.round(this, accentBg(s.optString("accent", "")), 15, 0, 0));
+        String ico = s.optString("icon", "");
+        String ch = ico.isEmpty() ? first(name) : ico;
+        if (ch.length() > 2 || ch.codePointCount(0, ch.length()) > 2) ch = first(name);
+        TextView chv = Ui.centered(this, ch, 17, Ui.ON_PRIMARY_CONTAINER, true);
+        av.addView(chv);
+        top.addView(av, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
-        mid.setPadding(Ui.dp(this, 11), 0, Ui.dp(this, 6), 0);
-        TextView name = Ui.text(this, s.optString("name", id), 14, Ui.TEXT, true);
-        String sub = s.optString("subtitle", "");
-        if (sub.isEmpty()) sub = id;
-        TextView subv = Ui.text(this, sub, 10.5f, Ui.MUTED, false);
-        subv.setPadding(0, Ui.dp(this, 3), 0, 0);
-        mid.addView(name);
-        mid.addView(subv);
-        head.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        mid.setPadding(Ui.dp(this, 13), 0, Ui.dp(this, 6), 0);
+        LinearLayout nameRow = Ui.row(this);
+        TextView nv = Ui.title(this, name, 15.5f, Ui.TEXT);
+        nv.setSingleLine(true);
+        nv.setEllipsize(TextUtils.TruncateAt.END);
+        nameRow.addView(nv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView pill = Ui.centered(this, stateLabel(st), 10.5f, stateColor(st), true);
+        pill.setBackground(Ui.pill(this, stateBg(st), 0));
+        pill.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
+        nameRow.addView(pill);
+        mid.addView(nameRow);
 
-        TextView pill = Ui.centered(this, stateLabel(st), 9.5f, stateColor(st), true);
-        pill.setBackground(Ui.pill(this, stateBg(st), stateStroke(st)));
-        pill.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4));
-        head.addView(pill);
-        c.addView(head);
-
-        LinearLayout meta = new LinearLayout(this);
-        meta.setOrientation(LinearLayout.HORIZONTAL);
-        meta.setGravity(Gravity.CENTER_VERTICAL);
-        int port = s.optInt("port", 0);
         StringBuilder sb = new StringBuilder();
-        if (port > 0) sb.append("端口 ").append(port);
-        if (s.optJSONArray("pids") != null && s.optJSONArray("pids").length() > 0) {
-            if (sb.length() > 0) sb.append("  ·  ");
-            sb.append("PID ").append(s.optJSONArray("pids").opt(0));
-        }
-        if (s.optDouble("cpu", 0) > 0.05) {
-            if (sb.length() > 0) sb.append("  ·  ");
-            sb.append("CPU ").append(pct(s.optDouble("cpu", 0)));
-        }
-        if (sb.length() > 0) {
-            TextView m = Ui.text(this, sb.toString(), 10.5f, Ui.FAINT, false);
-            meta.addView(m, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        } else {
-            meta.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        }
-        if (!compact) {
-            if ("running".equals(st)) {
-                meta.addView(smallAction("停止", Ui.DANGER, new View.OnClickListener() {
-                    @Override public void onClick(View v) { confirmService(id, "stop"); }
-                }));
-                meta.addView(smallAction("重启", Ui.BLUE, new View.OnClickListener() {
-                    @Override public void onClick(View v) { doService(id, "restart"); }
-                }));
-            } else {
-                meta.addView(smallAction("启动", Ui.ACCENT, new View.OnClickListener() {
-                    @Override public void onClick(View v) { doService(id, "start"); }
-                }));
-            }
-        }
-        c.addView(meta, top(9));
+        String sub = s.optString("subtitle", "");
+        if (!sub.isEmpty()) sb.append(sub);
+        else sb.append(id);
+        String tv = s.optString("templateVersion", "");
+        if (!tv.isEmpty()) sb.append(" · ").append(t("模板")).append(" ").append(tv);
+        TextView subv = Ui.text(this, sb.toString(), 11.5f, Ui.MUTED, false);
+        subv.setSingleLine(true);
+        subv.setEllipsize(TextUtils.TruncateAt.END);
+        subv.setPadding(0, Ui.dp(this, 4), 0, 0);
+        mid.addView(subv);
+        top.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        c.addView(top);
 
-        c.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showService(id); }
-        });
+        // 元信息
+        StringBuilder meta = new StringBuilder();
+        int port = s.optInt("port", 0);
+        if (port > 0) meta.append(":").append(port);
+        JSONArray pids = s.optJSONArray("pids");
+        if (pids != null && pids.length() > 0) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append("PID ").append(pids.opt(0));
+        }
+        double cpu = s.optDouble("cpu", 0);
+        long mem = s.optLong("mem", 0);
+        if (cpu > 0.05) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append("CPU ").append(pct(cpu));
+        }
+        if (mem > 0) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append(bytes(mem));
+        }
+        long uptime = s.optLong("uptime", 0);
+        if (uptime > 0) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append(uptime(uptime));
+        }
+        if (meta.length() > 0) {
+            TextView mv = Ui.text(this, meta.toString(), 11, Ui.FAINT, false);
+            mv.setPadding(0, Ui.dp(this, 9), 0, 0);
+            c.addView(mv);
+        }
+
+        String msg = s.optString("message", "");
+        if (!msg.isEmpty() && ("error".equals(st) || "stopped".equals(st))) {
+            TextView ev = Ui.text(this, msg, 11.5f, Ui.DANGER, false);
+            ev.setPadding(0, Ui.dp(this, 7), 0, 0);
+            c.addView(ev);
+        }
+        if (update != null && update.optBoolean("available", false)) {
+            LinearLayout up = Ui.row(this);
+            up.setBackground(Ui.round(this, 0x22F2C46D, 12, 0, 0));
+            up.setPadding(Ui.dp(this, 10), Ui.dp(this, 7), Ui.dp(this, 10), Ui.dp(this, 7));
+            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ulp.topMargin = Ui.dp(this, 9);
+            up.addView(Ui.icon(this, R.drawable.ic_download, 15, Ui.WARN));
+            StringBuilder us = new StringBuilder(t("有更新"));
+            String latest = update.optString("latest", "");
+            String cur = update.optString("current", "");
+            if (!latest.isEmpty()) us.append(" ").append(cur.isEmpty() ? "" : cur + " → ").append(latest);
+            TextView ut = Ui.text(this, us.toString(), 11.5f, Ui.WARN, true);
+            ut.setPadding(Ui.dp(this, 6), 0, 0, 0);
+            up.addView(ut);
+            c.addView(up, ulp);
+        }
+
+        // 操作
+        LinearLayout acts = Ui.row(this);
+        acts.setPadding(0, Ui.dp(this, 11), 0, 0);
+        boolean running = "running".equals(st) || "starting".equals(st);
+        if (running) {
+            acts.addView(smallBtn(t("停止"), Ui.BTN_OUTLINED, new View.OnClickListener() {
+                @Override public void onClick(View v) { confirmService(id, name, "stop"); }
+            }), weightLp());
+            acts.addView(Ui.hspace(this, 6));
+            acts.addView(smallBtn(t("重启"), Ui.BTN_TEXT, new View.OnClickListener() {
+                @Override public void onClick(View v) { doService(id, name, "restart"); }
+            }), weightLp());
+        } else {
+            acts.addView(smallBtn(t("启动"), Ui.BTN_FILLED, new View.OnClickListener() {
+                @Override public void onClick(View v) { doService(id, name, "start"); }
+            }), weightLp());
+        }
+        acts.addView(Ui.hspace(this, 6));
+        acts.addView(smallBtn(t("详情"), Ui.BTN_TONAL, new View.OnClickListener() {
+            @Override public void onClick(View v) { openDetail(s); }
+        }), weightLp());
+        c.addView(acts);
         return c;
     }
 
-    private void doService(final String id, final String action) {
+    private LinearLayout.LayoutParams weightLp() {
+        return new LinearLayout.LayoutParams(0, Ui.dp(this, 38), 1f);
+    }
+
+    private LinearLayout smallBtn(CharSequence label, int kind, View.OnClickListener click) {
+        LinearLayout b = Ui.button(this, 0, label, kind, click);
+        b.setMinimumHeight(Ui.dp(this, 38));
+        return b;
+    }
+
+    private int accentBg(String accent) {
+        if (accent != null && accent.startsWith("#")) {
+            try {
+                int color = Color.parseColor(accent);
+                return 0xFF000000 | (color & 0x00FFFFFF) & 0x33FFFFFF | 0x33221A33;
+            } catch (Exception ignored) { }
+        }
+        return 0x332F2550;
+    }
+
+    private void openDetail(JSONObject s) {
+        if (target == null) return;
+        Intent i = new Intent(this, ServiceDetailActivity.class);
+        i.putExtra(ServiceDetailActivity.EXTRA_URL, target.url);
+        i.putExtra(ServiceDetailActivity.EXTRA_ID, s.optString("id", ""));
+        i.putExtra(ServiceDetailActivity.EXTRA_NAME, s.optString("name", ""));
+        startActivity(i);
+    }
+
+    private void confirmService(final String id, final String name, final String action) {
+        if ("stop".equals(action)) {
+            Ui.confirm(this, t("停止服务"), name, t("停止"), new Runnable() {
+                @Override public void run() { doService(id, name, action); }
+            });
+        } else doService(id, name, action);
+    }
+
+    private void doService(final String id, final String name, final String action) {
+        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
         client.service(id, action, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
-                toast(ok ? actionLabel(action) + "命令已发送" : "操作失败：" + friendly(error));
-                if (ok) {
-                    // 详情弹窗里没有实时绑定；操作成功后先收起，回到列表看最新状态，避免按钮与状态停留旧值。
-                    if (serviceDialog != null) {
-                        serviceDialog.dismiss();
-                        serviceDialog = null;
-                    }
-                    poller.postDelayed(new Runnable() {
-                        @Override public void run() { client.snapshot(); }
-                    }, 900);
-                }
+                toast(ok ? actionLabel(action) + " " + name : t("操作失败") + "：" + friendly(error));
+                if (ok) ui.postDelayed(new Runnable() {
+                    @Override public void run() { if (client != null && client.isReady()) client.snapshot(); }
+                }, 900);
             }
         });
     }
 
-    /** 服务配置里是 localhost/127.0.0.1，手机要换成 PC 的地址。 */
-    private String serviceWebUrl(JSONObject s) {
+    private void openWeb(JSONObject s) {
+        String endpoint = client == null ? "" : client.currentEndpoint();
+        String hostIp = endpoint;
+        if (hostIp != null && hostIp.startsWith("[")) {
+            int e = hostIp.indexOf(']');
+            hostIp = e > 0 ? hostIp.substring(0, e + 1) : hostIp;
+        } else if (hostIp != null) {
+            int c = hostIp.indexOf(':');
+            if (c > 0) hostIp = hostIp.substring(0, c);
+        }
         String web = s.optString("web", "");
-        if (web.isEmpty()) return null;
+        int port = s.optInt("port", 0);
+        if (web.isEmpty() || hostIp == null || hostIp.isEmpty() || port <= 0) return;
         Uri w = Uri.parse(web);
-        String scheme = w.getScheme() == null ? "http" : w.getScheme().toLowerCase(Locale.ROOT);
-        String host = target.primaryHost();
-        if (host == null || host.isEmpty()) return null;
-        int port = w.getPort() > 0 ? w.getPort() : s.optInt("port", 0);
-        if (port <= 0) return null;
-        String path = w.getPath();
-        if (path == null || path.isEmpty()) path = "/";
-        StringBuilder out = new StringBuilder(scheme).append("://").append(host).append(':').append(port).append(path);
-        String query = w.getQuery();
-        if (query != null && !query.isEmpty()) out.append('?').append(query);
-        return out.toString();
+        String path = w.getPath() == null || w.getPath().isEmpty() ? "/" : w.getPath();
+        String q = w.getQuery() == null ? "" : "?" + w.getQuery();
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("http://" + hostIp + ":" + port + path + q)));
+        } catch (Exception e) { toast(t("无法打开浏览器")); }
     }
 
-    private void confirmService(final String id, final String action) {
-        if ("stop".equals(action)) {
-            new AlertDialog.Builder(this)
-                    .setTitle("停止服务")
-                    .setMessage("停止后该服务的端口和 Web 入口会立即不可用。")
-                    .setPositiveButton("停止", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) { doService(id, action); }
-                    })
-                    .setNegativeButton("取消", null)
-                    .show();
-        } else {
-            doService(id, action);
-        }
-    }
-
-    private void showService(final String id) {
-        JSONObject s = findService(id);
-        if (s == null) return;
-        LinearLayout body = new LinearLayout(this);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 18), 0);
-
-        TextView name = Ui.text(this, s.optString("name", id), 20, Ui.TEXT, true);
-        body.addView(name);
-        TextView sub = Ui.text(this, s.optString("subtitle", id), 11.5f, Ui.MUTED, false);
-        sub.setPadding(0, Ui.dp(this, 4), 0, 0);
-        body.addView(sub);
-
-        String st = s.optString("state", "stopped");
-        LinearLayout stRow = new LinearLayout(this);
-        stRow.setOrientation(LinearLayout.HORIZONTAL);
-        stRow.setGravity(Gravity.CENTER_VERTICAL);
-        stRow.setPadding(0, Ui.dp(this, 10), 0, 0);
-        TextView pill = Ui.centered(this, stateLabel(st), 10, stateColor(st), true);
-        pill.setBackground(Ui.pill(this, stateBg(st), stateStroke(st)));
-        pill.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
-        stRow.addView(pill);
-        String meta = "端口 " + s.optInt("port", 0) + "  ·  " + s.optInt("pids_count", s.optJSONArray("pids") == null ? 0 : s.optJSONArray("pids").length()) + " 个进程";
-        if (s.optLong("uptime", 0) > 0) meta += "  ·  运行 " + uptime(s.optLong("uptime", 0));
-        TextView mv = Ui.text(this, meta, 10.5f, Ui.FAINT, false);
-        mv.setPadding(Ui.dp(this, 9), 0, 0, 0);
-        stRow.addView(mv);
-        body.addView(stRow);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, Ui.dp(this, 12), 0, 0);
-        if ("running".equals(st)) {
-            actions.addView(dialogAction("停止", Ui.DANGER, new View.OnClickListener() {
-                @Override public void onClick(View v) { doService(id, "stop"); }
-            }), weight(1, 0));
-            actions.addView(dialogAction("重启", Ui.BLUE, new View.OnClickListener() {
-                @Override public void onClick(View v) { doService(id, "restart"); }
-            }), weight(1, 8));
-        } else {
-            actions.addView(dialogAction("启动", Ui.ACCENT, new View.OnClickListener() {
-                @Override public void onClick(View v) { doService(id, "start"); }
-            }), weight(1, 0));
-        }
-        body.addView(actions);
-
-        if (!s.optString("web", "").isEmpty()) {
-            final String webUrl = serviceWebUrl(s);
-            if (webUrl != null) {
-                TextView openWeb = Ui.centered(this, "在手机上打开 Web 页面", 11, Ui.BLUE, true);
-                openWeb.setBackground(Ui.round(this, Ui.SURFACE_2, 9, Ui.STROKE, 1));
-                openWeb.setPadding(Ui.dp(this, 10), Ui.dp(this, 9), Ui.dp(this, 10), Ui.dp(this, 9));
-                openWeb.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        try {
-                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(webUrl)));
-                        } catch (Exception e) {
-                            toast("没有可用的浏览器");
-                        }
-                    }
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.topMargin = Ui.dp(this, 8);
-                body.addView(openWeb, lp);
-            }
-        }
-
-        body.addView(sectionTitle("日志", "最近 200 行"), top(14));
-        final TextView logs = Ui.text(this, "正在读取日志…", 10.5f, 0xFFB8C0CF, false);
-        logs.setTypeface(android.graphics.Typeface.MONOSPACE);
-        logs.setLineSpacing(Ui.dp(this, 3), 1f);
-        ScrollView logScroll = new ScrollView(this);
-        logScroll.setBackground(Ui.round(this, 0xFF090A0D, 10, Ui.STROKE, 1));
-        logScroll.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-        logScroll.addView(logs);
-        body.addView(logScroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 150)));
-
-        TextView refreshLogs = Ui.text(this, "刷新日志", 11, Ui.ACCENT, false);
-        refreshLogs.setPadding(0, Ui.dp(this, 8), 0, 0);
-        body.addView(refreshLogs);
-
-        final JSONArray fields = s.optJSONArray("fields");
-        if (fields != null && fields.length() > 0) {
-            body.addView(sectionTitle("配置项", fields.length() + " 项 · 只读"), top(14));
-            LinearLayout fl = new LinearLayout(this);
-            fl.setOrientation(LinearLayout.VERTICAL);
-            int count = Math.min(fields.length(), 18);
-            for (int i = 0; i < count; i++) {
-                JSONObject f = fields.optJSONObject(i);
-                if (f == null) continue;
-                LinearLayout r = new LinearLayout(this);
-                r.setOrientation(LinearLayout.HORIZONTAL);
-                r.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
-                TextView k = Ui.text(this, f.optString("label", f.optString("key", "")), 10.5f, Ui.MUTED, false);
-                r.addView(k, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                String v = f.optString("default", "");
-                if (v.isEmpty()) v = "—";
-                TextView val = Ui.text(this, v, 10.5f, Ui.TEXT, false);
-                val.setMaxLines(1);
-                val.setEllipsize(TextUtils.TruncateAt.END);
-                r.addView(val, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f));
-                fl.addView(r);
-            }
-            body.addView(fl);
-        }
-
-        ScrollView outer = new ScrollView(this);
-        outer.addView(body);
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setView(outer)
-                .setNegativeButton("关闭", null)
-                .create();
-        serviceDialog = dialog;
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface d) {
-                if (serviceDialog == dialog) serviceDialog = null;
-            }
-        });
-        refreshLogs.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                client.logs(id, 0, new ControlClient.Callback() {
-                    @Override public void onResult(boolean ok, JSONObject data, String error) {
-                        if (!ok) { logs.setText("读取失败：" + friendly(error)); return; }
-                        JSONArray lines = data == null ? null : data.optJSONArray("lines");
-                        if (lines == null || lines.length() == 0) { logs.setText("暂无日志"); return; }
-                        StringBuilder sb = new StringBuilder();
-                        int start = Math.max(0, lines.length() - 200);
-                        for (int i = start; i < lines.length(); i++) sb.append(lines.optString(i, "")).append('\n');
-                        logs.setText(sb.toString());
-                    }
-                });
-            }
-        });
-        dialog.show();
-        refreshLogs.performClick();
-    }
-
-    /* ------------------------------------------------------------ 资源 */
+    /* ---------------------------- 资源 */
 
     private void renderResources() {
-        content.addView(sectionHead("资源", "进程与硬件实时占用"), top(2));
+        if (snap == null) {
+            addHeader(t("资源"), null);
+            LinearLayout wait = Ui.card(this);
+            wait.setGravity(Gravity.CENTER);
+            wait.setPadding(Ui.dp(this, 18), Ui.dp(this, 38), Ui.dp(this, 18), Ui.dp(this, 38));
+            wait.addView(Ui.text(this, t("等待采样…"), 14, Ui.MUTED, false));
+            content.addView(wait, lpTop(16));
+            return;
+        }
         JSONObject stats = snap.optJSONObject("stats");
+        addHeader(t("资源"), "");
+
+        LinearLayout actions = Ui.row(this);
+        actions.setPadding(0, Ui.dp(this, 10), 0, 0);
+        actions.addView(Ui.button(this, R.drawable.ic_bolt, t("轻度释放"), Ui.BTN_TONAL, new View.OnClickListener() {
+            @Override public void onClick(View v) { releaseMemory("trim"); }
+        }), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
+        actions.addView(Ui.hspace(this, 8));
+        actions.addView(Ui.button(this, R.drawable.ic_bolt, t("深度释放"), Ui.BTN_OUTLINED, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Ui.confirm(DashboardActivity.this, t("深度释放内存"), t("将结束可回收的后台进程"), t("释放"), new Runnable() {
+                    @Override public void run() { releaseMemory("full"); }
+                });
+            }
+        }), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
+        content.addView(actions);
+
+        // 硬件信息 / 采样历史 / 停止全部服务
+        LinearLayout actions2 = Ui.row(this);
+        actions2.setPadding(0, Ui.dp(this, 8), 0, 0);
+        actions2.addView(Ui.compact(Ui.button(this, R.drawable.ic_memory, t("硬件信息"), Ui.BTN_OUTLINED, new View.OnClickListener() {
+            @Override public void onClick(View v) { openHardware(); }
+        })), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
+        actions2.addView(Ui.hspace(this, 8));
+        actions2.addView(Ui.compact(Ui.button(this, R.drawable.ic_history, t("采样历史"), Ui.BTN_OUTLINED, new View.OnClickListener() {
+            @Override public void onClick(View v) { openHistory(); }
+        })), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
+        actions2.addView(Ui.hspace(this, 8));
+        actions2.addView(Ui.compact(Ui.button(this, R.drawable.ic_stop, t("停止全部"), Ui.BTN_OUTLINED, new View.OnClickListener() {
+            @Override public void onClick(View v) { stopAll(); }
+        })), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
+        content.addView(actions2);
+
         if (stats != null) {
-            LinearLayout strip = card();
-            strip.setOrientation(LinearLayout.HORIZONTAL);
-            strip.setGravity(Gravity.CENTER_VERTICAL);
-            strip.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-            strip.addView(miniStat("CPU", pct(stats.optDouble("cpu", 0)), Ui.ACCENT), weight(1, 0));
-            strip.addView(miniStat("内存", pct(stats.optDouble("memPct", 0)), Ui.BLUE), weight(1, 0));
-            strip.addView(miniStat("网络", rate(stats.optDouble("netDown", 0)), 0xFF48C7D8), weight(1, 0));
-            content.addView(strip, top(12));
+            double cpu = stats.optDouble("cpu", 0);
+            LinearLayout cpuCard = Ui.card(this);
+            LinearLayout ct = Ui.row(this);
+            ct.addView(Ui.title(this, "CPU", 16, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            ct.addView(Ui.text(this, stats.optInt("cores", 0) + " " + t("核心") + tempSuffix(stats.optDouble("cpuTemp", 0)), 12, Ui.MUTED, false));
+            cpuCard.addView(ct);
+            TextView cv = Ui.title(this, pct(cpu), 29, Ui.TEXT);
+            cv.setPadding(0, Ui.dp(this, 10), 0, 8);
+            cpuCard.addView(cv);
+            Ui.Meter cm = new Ui.Meter(this); cpuCard.addView(cm); cm.set((float) cpu, Ui.PRIMARY);
+            String cpuName = stats.optString("cpuName", "");
+            if (!cpuName.isEmpty()) {
+                TextView cn = Ui.text(this, cpuName, 11.5f, Ui.MUTED, false);
+                cn.setPadding(0, Ui.dp(this, 10), 0, 0);
+                cpuCard.addView(cn);
+            }
+            content.addView(cpuCard, lpTop(12));
+
+            long memUsed = stats.optLong("memUsed", 0), memTotal = stats.optLong("memTotal", 0);
+            double memPct = stats.optDouble("memPct", memTotal > 0 ? memUsed * 100.0 / memTotal : 0);
+            LinearLayout memCard = Ui.card(this);
+            LinearLayout mt = Ui.row(this);
+            mt.addView(Ui.title(this, t("内存"), 16, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            mt.addView(Ui.text(this, pct(memPct), 14, Ui.BLUE, true));
+            memCard.addView(mt);
+            TextView mv = Ui.text(this, bytes(memUsed) + " / " + bytes(memTotal), 15, Ui.TEXT, true);
+            mv.setPadding(0, Ui.dp(this, 10), 0, 8);
+            memCard.addView(mv);
+            Ui.Meter mm = new Ui.Meter(this); memCard.addView(mm); mm.set((float) memPct, Ui.BLUE);
+            content.addView(memCard, lpTop(10));
+
+            JSONObject gpu = stats.optJSONObject("gpu");
+            if (gpu != null) {
+                LinearLayout gc = Ui.card(this);
+                LinearLayout gt = Ui.row(this);
+                gt.addView(Ui.title(this, t("显卡"), 16, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                gt.addView(Ui.text(this, pct(gpu.optDouble("threeD", 0)), 14, Ui.WARN, true));
+                gc.addView(gt);
+                TextView gn = Ui.text(this, gpu.optString("name", ""), 12, Ui.MUTED, false);
+                gn.setPadding(0, Ui.dp(this, 5), 0, 0);
+                gc.addView(gn);
+                StringBuilder gs = new StringBuilder();
+                gs.append(bytes(gpu.optLong("memUsed", 0))).append(" / ").append(bytes(gpu.optLong("memTotal", 0)));
+                if (gpu.optLong("sharedUsed", 0) > 0) gs.append(" · 共享 ").append(bytes(gpu.optLong("sharedUsed", 0)));
+                if (gpu.optDouble("temp", 0) > 0) gs.append(String.format(Locale.US, " · %.0f°C", gpu.optDouble("temp", 0)));
+                if (gpu.optDouble("power", 0) > 0) gs.append(String.format(Locale.US, " · %.0fW", gpu.optDouble("power", 0)));
+                TextView gv = Ui.text(this, gs.toString(), 12, Ui.MUTED, false);
+                gv.setPadding(0, Ui.dp(this, 9), 0, 8);
+                gc.addView(gv);
+                Ui.Meter gm = new Ui.Meter(this); gc.addView(gm);
+                gm.set((float) gpu.optDouble("threeD", 0), Ui.WARN);
+                content.addView(gc, lpTop(10));
+            }
+
+            // 网络
+            LinearLayout netCard = Ui.card(this);
+            LinearLayout nt = Ui.row(this);
+            nt.addView(Ui.title(this, t("网络"), 16, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            nt.addView(Ui.icon(this, R.drawable.ic_wifi, 17, Ui.OK));
+            netCard.addView(nt);
+            LinearLayout nrow = Ui.row(this);
+            nrow.setPadding(0, Ui.dp(this, 12), 0, 0);
+            LinearLayout downCol = new LinearLayout(this);
+            downCol.setOrientation(LinearLayout.VERTICAL);
+            downCol.addView(Ui.text(this, "↓ " + t("下载"), 11.5f, Ui.MUTED, false));
+            downCol.addView(Ui.title(this, rate(stats.optDouble("netDown", 0)), 19, Ui.OK));
+            nrow.addView(downCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout upCol = new LinearLayout(this);
+            upCol.setOrientation(LinearLayout.VERTICAL);
+            upCol.addView(Ui.text(this, "↑ " + t("上传"), 11.5f, Ui.MUTED, false));
+            upCol.addView(Ui.title(this, rate(stats.optDouble("netUp", 0)), 19, Ui.BLUE));
+            nrow.addView(upCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            netCard.addView(nrow);
+            String totals = t("累计") + "  ↓ " + bytes(stats.optLong("netDownTotal", 0)) + "  ↑ " + bytes(stats.optLong("netUpTotal", 0));
+            TextView nt2 = Ui.text(this, totals, 11.5f, Ui.FAINT, false);
+            nt2.setPadding(0, Ui.dp(this, 10), 0, 0);
+            netCard.addView(nt2);
+            content.addView(netCard, lpTop(10));
+
+            // 磁盘
+            JSONArray disks = stats.optJSONArray("disks");
+            if (disks != null && disks.length() > 0) {
+                addSection(t("磁盘"));
+                for (int i = 0; i < disks.length(); i++) {
+                    JSONObject d = disks.optJSONObject(i);
+                    if (d == null) continue;
+                    LinearLayout dc = Ui.card(this);
+                    LinearLayout dt = Ui.row(this);
+                    String dn = d.optString("name", "Disk");
+                    String model = d.optString("model", "");
+                    LinearLayout dcol = new LinearLayout(this);
+                    dcol.setOrientation(LinearLayout.VERTICAL);
+                    dcol.addView(Ui.title(this, dn + (model.isEmpty() ? "" : " · " + model), 14, Ui.TEXT));
+                    String media = d.optString("media", "");
+                    StringBuilder dsub = new StringBuilder();
+                    if (!media.isEmpty()) dsub.append(media);
+                    if (d.optDouble("temp", 0) > 0) dsub.append(String.format(Locale.US, " · %.0f°C", d.optDouble("temp", 0)));
+                    if (dsub.length() > 0) {
+                        TextView ds = Ui.text(this, dsub.toString(), 11.5f, Ui.MUTED, false);
+                        ds.setPadding(0, Ui.dp(this, 4), 0, 0);
+                        dcol.addView(ds);
+                    }
+                    dt.addView(dcol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    dt.addView(Ui.text(this, pct(d.optDouble("pct", 0)), 14, Ui.PRIMARY, true));
+                    dc.addView(dt);
+                    Ui.Meter dm = new Ui.Meter(this);
+                    LinearLayout.LayoutParams dmlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 6));
+                    dmlp.topMargin = Ui.dp(this, 11);
+                    dc.addView(dm, dmlp);
+                    dm.set((float) d.optDouble("pct", 0), Ui.PRIMARY);
+                    String ds2 = bytes(d.optLong("total", 0) - d.optLong("free", 0)) + " / " + bytes(d.optLong("total", 0))
+                            + " · R " + rate(d.optDouble("read", 0)) + " · W " + rate(d.optDouble("write", 0));
+                    TextView dv = Ui.text(this, ds2, 11, Ui.FAINT, false);
+                    dv.setPadding(0, Ui.dp(this, 8), 0, 0);
+                    dc.addView(dv);
+                    content.addView(dc, lpTop(10));
+                }
+            }
         }
 
-        LinearLayout sorts = new LinearLayout(this);
-        sorts.setOrientation(LinearLayout.HORIZONTAL);
-        String[] ids = {"cpu", "mem", "net", "disk"};
-        String[] labels = {"CPU", "内存", "网络", "磁盘"};
-        for (int i = 0; i < ids.length; i++) {
-            final String id = ids[i];
-            TextView t = Ui.centered(this, labels[i], 11.5f, id.equals(sort) ? Ui.ACCENT : Ui.MUTED,
-                    id.equals(sort));
-            t.setBackground(Ui.pill(this, id.equals(sort) ? 0x1A46C98B : 0x0014161B,
-                    id.equals(sort) ? 0x3346C98B : Ui.STROKE));
-            t.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
-            t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { sort = id; render(); }
+        // 进程（全量列表：可搜索、任意列排序、分批展示防卡顿）
+        addSection(t("进程"));
+        JSONArray procs = snap.optJSONArray("procs");
+        List<JSONObject> all = new ArrayList<JSONObject>();
+        if (procs != null) {
+            for (int i = 0; i < procs.length(); i++) {
+                JSONObject p = procs.optJSONObject(i);
+                if (p != null) all.add(p);
+            }
+        }
+        final String pq = procQuery == null ? "" : procQuery.trim().toLowerCase(Locale.ROOT);
+        List<JSONObject> list = new ArrayList<JSONObject>();
+        for (int i = 0; i < all.size(); i++) {
+            JSONObject p = all.get(i);
+            if (pq.isEmpty() || procMatches(p, pq)) list.add(p);
+        }
+        LinearLayout sorts = Ui.row(this);
+        String[] sids = {"cpu", "mem", "gpu", "net", "disk", "name"};
+        String[] sl = {t("CPU"), t("内存"), t("显存"), t("网络"), t("磁盘"), t("名称")};
+        for (int i = 0; i < sids.length; i++) {
+            final String sid = sids[i];
+            TextView chip = Ui.chip(this, sl[i], sid.equals(sort), new View.OnClickListener() {
+                @Override public void onClick(View v) { sort = sid; procLimit = 80; renderTab(); }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 30));
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 34));
             lp.rightMargin = Ui.dp(this, 6);
-            sorts.addView(t, lp);
+            sorts.addView(chip, lp);
         }
-        content.addView(sorts, top(12));
+        android.widget.HorizontalScrollView sortScroll = new android.widget.HorizontalScrollView(this);
+        sortScroll.setHorizontalScrollBarEnabled(false);
+        sortScroll.addView(sorts);
+        content.addView(sortScroll, lpTop(10));
 
-        JSONArray arr = snap.optJSONArray("procs");
-        List<JSONObject> procs = new ArrayList<JSONObject>();
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject p = arr.optJSONObject(i);
-                if (p != null) procs.add(p);
-            }
-        }
-        Collections.sort(procs, new Comparator<JSONObject>() {
+        Collections.sort(list, new Comparator<JSONObject>() {
             @Override public int compare(JSONObject a, JSONObject b) {
-                return Double.compare(val(b), val(a));
+                if ("name".equals(sort)) return a.optString("name", "").compareToIgnoreCase(b.optString("name", ""));
+                int d = Double.compare(value(b), value(a));
+                if (d != 0) return d;
+                return Double.compare(b.optDouble("cpu", 0), a.optDouble("cpu", 0));
             }
-            private double val(JSONObject o) {
-                if ("mem".equals(sort)) return o.optDouble("mem", 0);
+            private double value(JSONObject o) {
+                if ("mem".equals(sort)) return o.optLong("mem", 0);
+                if ("gpu".equals(sort)) return o.optLong("gpuMem", 0) + o.optLong("gpuShared", 0);
                 if ("net".equals(sort)) return o.optDouble("netDown", 0) + o.optDouble("netUp", 0);
                 if ("disk".equals(sort)) return o.optDouble("disk", 0);
                 return o.optDouble("cpu", 0);
             }
         });
 
-        for (int i = 0; i < procs.size(); i++) {
-            final JSONObject p = procs.get(i);
-            content.addView(procRow(p, i + 1), top(6));
+        String countLine = t("共") + " " + all.size() + " " + t("个进程")
+                + (pq.isEmpty() ? "" : " · " + t("匹配") + " " + list.size());
+        TextView cnt = Ui.text(this, countLine, 11.5f, Ui.FAINT, false);
+        cnt.setPadding(0, Ui.dp(this, 8), 0, 0);
+        content.addView(cnt);
+
+        LinearLayout pc = Ui.card(this);
+        pc.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 4));
+        if (all.isEmpty()) {
+            TextView e = Ui.centered(this, t("没有进程数据"), 13, Ui.MUTED, false);
+            e.setPadding(0, Ui.dp(this, 22), 0, Ui.dp(this, 22));
+            pc.addView(e);
+        } else if (list.isEmpty()) {
+            TextView e = Ui.centered(this, t("没有匹配的进程"), 13, Ui.MUTED, false);
+            e.setPadding(0, Ui.dp(this, 22), 0, Ui.dp(this, 22));
+            pc.addView(e);
+        } else {
+            int max = Math.min(list.size(), procLimit);
+            for (int i = 0; i < max; i++) {
+                pc.addView(procRow(list.get(i), true));
+            }
+            if (list.size() > max) {
+                final int more = Math.min(80, list.size() - max);
+                TextView btn = Ui.centered(this, t("显示更多") + " · " + (list.size() - max), 12.5f, Ui.PRIMARY, true);
+                btn.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+                Ui.press(btn, Ui.round(this, Color.TRANSPARENT, 12, 0, 0));
+                btn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { procLimit += more; renderTab(); }
+                });
+                pc.addView(btn);
+            }
         }
-        content.addView(Ui.text(this, "最多显示 CPU 前 80 个进程 · 长按结束进程", 10, Ui.FAINT, false), top(14));
+        content.addView(pc, lpTop(10));
     }
 
-    private View procRow(final JSONObject p, int rank) {
-        LinearLayout c = card();
-        c.setOrientation(LinearLayout.HORIZONTAL);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+    private boolean procMatches(JSONObject p, String q) {
+        if (p.optString("name", "").toLowerCase(Locale.ROOT).contains(q)) return true;
+        if (String.valueOf(p.optInt("pid", 0)).contains(q)) return true;
+        if (p.optString("svc", "").toLowerCase(Locale.ROOT).contains(q)) return true;
+        if (p.optString("exe", "").toLowerCase(Locale.ROOT).contains(q)) return true;
+        return false;
+    }
 
-        TextView rankV = Ui.centered(this, String.valueOf(rank), 9.5f, Ui.FAINT, false);
-        c.addView(rankV, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 30)));
-
-        LinearLayout mid = new LinearLayout(this);
-        mid.setOrientation(LinearLayout.VERTICAL);
+    private View procRow(final JSONObject p, boolean dividers) {
+        LinearLayout r = Ui.row(this);
+        r.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
+        FrameLayout av = new FrameLayout(this);
+        av.setBackground(Ui.circle(this, Ui.SURFACE_3, 0));
+        av.addView(Ui.centered(this, first(p.optString("name", "?")), 13, Ui.PRIMARY, true));
+        r.addView(av, new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
         String name = p.optString("name", "?");
+        TextView nv = Ui.text(this, name, 13.5f, Ui.TEXT, true);
+        nv.setSingleLine(true);
+        nv.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(nv);
         String svc = p.optString("svc", "");
-        TextView n = Ui.text(this, name, 12.5f, Ui.TEXT, false);
-        n.setSingleLine(true);
-        n.setEllipsize(TextUtils.TruncateAt.END);
-        String sub = "PID " + p.optInt("pid", 0);
-        if (!svc.isEmpty()) sub += "  ·  " + svc;
-        TextView s = Ui.text(this, sub, 9.5f, Ui.FAINT, false);
-        s.setPadding(0, Ui.dp(this, 2), 0, 0);
-        mid.addView(n);
-        mid.addView(s);
-        c.addView(mid, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        String sortText;
-        if ("mem".equals(sort)) sortText = bytes(p.optLong("mem", 0));
-        else if ("net".equals(sort)) sortText = rate(p.optDouble("netDown", 0));
-        else if ("disk".equals(sort)) sortText = rate(p.optDouble("disk", 0));
-        else sortText = pct(p.optDouble("cpu", 0));
-        TextView v = Ui.text(this, sortText, 11, "mem".equals(sort) ? Ui.BLUE : Ui.ACCENT, true);
-        c.addView(v);
-        c.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View view) { confirmKill(p); return true; }
-        });
-        c.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { confirmKill(p); }
-        });
-        return c;
+        String sub = "#" + p.optInt("pid", 0) + (svc.isEmpty() ? "" : " · " + svc);
+        TextView sv = Ui.text(this, sub, 10.5f, Ui.FAINT, false);
+        sv.setPadding(0, Ui.dp(this, 3), 0, 0);
+        col.addView(sv);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        clp.leftMargin = Ui.dp(this, 11);
+        clp.rightMargin = Ui.dp(this, 8);
+        r.addView(col, clp);
+        LinearLayout vals = new LinearLayout(this);
+        vals.setOrientation(LinearLayout.VERTICAL);
+        vals.setGravity(Gravity.END);
+        long gpuBytes = p.optLong("gpuMem", 0) + p.optLong("gpuShared", 0);
+        String mainVal;
+        int color = Ui.PRIMARY;
+        if ("mem".equals(sort)) { mainVal = bytes(p.optLong("mem", 0)); color = Ui.BLUE; }
+        else if ("gpu".equals(sort)) { mainVal = gpuBytes > 0 ? bytes(gpuBytes) : "—"; color = Ui.PRIMARY; }
+        else if ("net".equals(sort)) { mainVal = rate(p.optDouble("netDown", 0) + p.optDouble("netUp", 0)); color = Ui.OK; }
+        else if ("disk".equals(sort)) { mainVal = rate(p.optDouble("disk", 0)); color = Ui.WARN; }
+        else { mainVal = pct(p.optDouble("cpu", 0)); }
+        TextView mv = Ui.text(this, mainVal, 12.5f, color, true);
+        mv.setGravity(Gravity.END);
+        vals.addView(mv);
+        String cpuTxt = "CPU " + pct(p.optDouble("cpu", 0));
+        String memTxt = "内存 " + bytes(p.optLong("mem", 0));
+        String gpuTxt = gpuBytes > 0 ? "显存 " + bytes(gpuBytes) : "";
+        String sec;
+        if ("mem".equals(sort)) sec = cpuTxt + (gpuTxt.isEmpty() ? "" : " · " + gpuTxt);
+        else if ("gpu".equals(sort) || "net".equals(sort) || "disk".equals(sort)) sec = cpuTxt + " · " + memTxt;
+        else sec = memTxt + (gpuTxt.isEmpty() ? "" : " · " + gpuTxt); // cpu / name：主值已是 CPU
+        TextView sm = Ui.text(this, sec, 10, Ui.FAINT, false);
+        sm.setGravity(Gravity.END);
+        sm.setPadding(0, Ui.dp(this, 3), 0, 0);
+        vals.addView(sm);
+        r.addView(vals);
+        if (dividers) {
+            r.setBackground(Ui.round(this, Color.TRANSPARENT, 12, 0, 0));
+            r.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { procMenu(p); }
+            });
+        }
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(r, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (dividers) wrap.addView(Ui.divider(this));
+        return wrap;
     }
 
-    private void confirmKill(final JSONObject p) {
+    private void procMenu(final JSONObject p) {
         final String name = p.optString("name", "?");
         final int pid = p.optInt("pid", 0);
-        new AlertDialog.Builder(this)
-                .setTitle("结束进程")
-                .setMessage(name + "（PID " + pid + "）会被强制结束，未保存的数据可能丢失。")
-                .setPositiveButton("结束", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        client.kill(pid, new ControlClient.Callback() {
-                            @Override public void onResult(boolean ok, JSONObject data, String error) {
-                                toast(ok ? "已结束 " + name : "失败：" + friendly(error));
-                                if (ok) poller.postDelayed(new Runnable() {
-                                    @Override public void run() { client.snapshot(); }
-                                }, 600);
-                            }
-                        });
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    /* ------------------------------------------------------------ 远程 */
-
-    private void renderRemote() {
-        content.addView(sectionHead("远程桌面", "全屏画面 · 鼠标 · 键盘"), top(2));
-        LinearLayout hero = card();
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF1A1D26, Ui.SURFACE});
-        g.setCornerRadius(Ui.dp(this, 20));
-        g.setStroke(Ui.dp(this, 1), Ui.STROKE);
-        hero.setBackground(g);
-        hero.setGravity(Gravity.CENTER);
-        hero.setPadding(Ui.dp(this, 18), Ui.dp(this, 32), Ui.dp(this, 18), Ui.dp(this, 28));
-
-        TextView icon = Ui.centered(this, "▣", 44, Ui.ACCENT, false);
-        hero.addView(icon);
-        TextView title = Ui.centered(this, "打开 " + (snap == null ? "电脑" : snap.optString("host", "电脑")) + " 的桌面",
-                18, Ui.TEXT, true);
-        title.setPadding(0, Ui.dp(this, 12), 0, 0);
-        hero.addView(title);
-        TextView sub = Ui.centered(this, "完整桌面、鼠标、滚轮与中文键盘输入\n画质与按键在远程页内调整",
-                11.5f, Ui.MUTED, false);
-        sub.setGravity(Gravity.CENTER);
-        sub.setLineSpacing(Ui.dp(this, 3), 1f);
-        sub.setPadding(0, Ui.dp(this, 8), 0, 0);
-        hero.addView(sub);
-        TextView open = Ui.centered(this, "进入远程桌面", 14, Ui.ON_ACCENT, true);
-        open.setBackground(Ui.round(this, Ui.ACCENT, 12, 0, 0));
-        open.setPadding(Ui.dp(this, 22), 0, Ui.dp(this, 22), 0);
-        open.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openRemote(); }
-        });
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 46));
-        olp.topMargin = Ui.dp(this, 18);
-        hero.addView(open, olp);
-        content.addView(hero, top(12));
-
-        content.addView(sectionTitle("连接信息", ""), top(20));
-        LinearLayout info = card();
-        info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
-        info.addView(infoRow("协议", "ailauncher-direct-e2e/v1"));
-        info.addView(infoRow("链路", "直连 · " + target.endpoints.size() + " 个地址自动选择"));
-        info.addView(infoRow("加密", "P-256 ECDH · HKDF-SHA256 · AES-256-GCM"));
-        info.addView(infoRow("延迟", client.rtt() > 0 ? client.rtt() + " ms" : "—"));
-        content.addView(info, top(8));
-
-        content.addView(sectionTitle("关于远程", ""), top(20));
-        TextView note = Ui.text(this, "远程画面由 PC 端 AILancher 内置宿主提供，仅直连、不经过中继，不经过任何官方服务器。" +
-                "跨网络请自行使用 EasyTier / Tailscale 组网。", 11.5f, Ui.MUTED, false);
-        note.setLineSpacing(Ui.dp(this, 4), 1f);
-        content.addView(note, top(8));
-    }
-
-    private void openRemote() {
-        Intent i = new Intent(this, RemoteActivity.class);
-        i.putExtra(RemoteActivity.EXTRA_URL, target.url);
-        startActivity(i);
-    }
-
-    /* ------------------------------------------------------------ 设置 */
-
-    private void renderSettings() {
-        content.addView(sectionHead("设置", "连接、安全与关于"), top(2));
-
-        content.addView(settingsSection("这台电脑"), top(14));
-        LinearLayout conn = card();
-        conn.setOrientation(LinearLayout.VERTICAL);
-        conn.setPadding(Ui.dp(this, 15), Ui.dp(this, 12), Ui.dp(this, 15), Ui.dp(this, 12));
-        String host = snap == null ? target.display : snap.optString("host", target.display);
-        conn.addView(infoRow("名称", host));
-        conn.addView(infoRow("地址", target.addressSummary()));
-        conn.addView(infoRow("方式", "直连 · 自动选择端点"));
-        conn.addView(infoRow("状态", stateReady ? "已连接 · 端到端加密" : "连接中…"));
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setPadding(0, Ui.dp(this, 10), 0, 0);
-        btns.addView(dialogAction("复制链接", Ui.BLUE, new View.OnClickListener() {
-            @Override public void onClick(View v) { copy(target.url); }
-        }), weight(1, 0));
-        btns.addView(dialogAction("更换电脑", Ui.TEXT, new View.OnClickListener() {
-            @Override public void onClick(View v) { finish(); }
-        }), weight(1, 8));
-        conn.addView(btns);
-        content.addView(conn, top(8));
-
-        // 全部端点 + 延迟；手动切换只影响本次进程，不写入默认选择。
-        content.addView(sectionTitle("连接端点", "点一个地址立即切换 · 不持久化"), top(20));
-        LinearLayout epsCard = card();
-        epsCard.setOrientation(LinearLayout.VERTICAL);
-        epsCard.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 10));
-        TextView epsHint = Ui.text(this,
-                "自动选择仍按「同网段 + 最低延迟」；手动切换只用于当前会话，重启 App 后恢复自动。",
-                11, Ui.MUTED, false);
-        epsHint.setLineSpacing(Ui.dp(this, 3), 1f);
-        epsCard.addView(epsHint);
-        if (endpointPicks.isEmpty()) {
-            String wait = endpointProbeRunning ? "正在探测全部地址…"
-                    : (endpointProbeAt > 0 ? "暂未探测到可达地址，切回设置页可重试" : "正在探测全部地址…");
-            TextView probing = Ui.text(this, wait, 11.5f, Ui.FAINT, false);
-            probing.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
-            epsCard.addView(probing);
-            maybeProbeEndpoints();
-        } else {
-            for (final EndpointSelector.Pick p : endpointPicks) {
-                epsCard.addView(endpointRow(p), top(6));
-            }
-        }
-        content.addView(epsCard, top(8));
-
-        content.addView(settingsSection("安全"), top(20));
-        LinearLayout sec = card();
-        sec.setOrientation(LinearLayout.VERTICAL);
-        sec.setPadding(Ui.dp(this, 15), Ui.dp(this, 12), Ui.dp(this, 15), Ui.dp(this, 12));
-        TextView secText = Ui.text(this, "配对链接里的访问密钥只保存在这台电脑；手机只保存链接与连接地址。所有服务指令和远程画面都用会话密钥加密。" +
-                "在电脑端重新生成链接后，旧链接会立即失效。", 11.5f, Ui.MUTED, false);
-        secText.setLineSpacing(Ui.dp(this, 4), 1f);
-        sec.addView(secText);
-        TextView unpair = Ui.text(this, "解除这台电脑的配对", 11.5f, Ui.DANGER, false);
-        unpair.setPadding(0, Ui.dp(this, 12), 0, 0);
-        unpair.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                new AlertDialog.Builder(DashboardActivity.this)
-                        .setTitle("解除配对")
-                        .setMessage("只会删除手机里保存的这台电脑，不会关闭电脑端服务。")
-                        .setPositiveButton("解除", new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
-                                Prefs.remove(DashboardActivity.this, target.url);
-                                finish();
-                            }
-                        })
-                        .setNegativeButton("取消", null)
-                        .show();
-            }
-        });
-        sec.addView(unpair);
-        content.addView(sec, top(8));
-
-        content.addView(settingsSection("关于"), top(20));
-        LinearLayout about = card();
-        about.setOrientation(LinearLayout.VERTICAL);
-        about.setPadding(Ui.dp(this, 15), Ui.dp(this, 12), Ui.dp(this, 15), Ui.dp(this, 12));
-        about.addView(infoRow("应用", "AILancher"));
-        about.addView(infoRow("版本", "2.0.0 (Android)"));
-        about.addView(infoRow("电脑端", "AILancher " + (snap == null ? "2.0.0" : snap.optString("version", "2.0.0"))));
-        about.addView(infoRow("协议", "ailauncher-direct-e2e/v1"));
-        about.addView(infoRow("服务器", "无官方服务器 · 仅直连"));
-        content.addView(about, top(8));
-
-        TextView footer = Ui.text(this, "AILancher · F-26\n桌面端同一套服务运行器与监控数据",
-                10, Ui.FAINT, false);
-        footer.setGravity(Gravity.CENTER);
-        footer.setPadding(0, Ui.dp(this, 22), 0, 0);
-        content.addView(footer);
-    }
-
-    private View endpointRow(final EndpointSelector.Pick p) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(Ui.round(this, Ui.SURFACE_2, 11, Ui.STROKE, 1f));
-        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
-
-        boolean current = p.endpoint.label().equals(EndpointSelector.currentEndpoint());
-        TextView ip = Ui.text(this, p.endpoint.label(), 12.5f,
-                current ? Ui.ACCENT : Ui.TEXT, current);
-        row.addView(ip, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView latency = Ui.text(this,
-                p.latencyMs >= 0 ? p.latencyMs + " ms" : "超时",
-                11, p.latencyMs >= 0 ? Ui.ACCENT : Ui.FAINT, true);
-        latency.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 6), 0);
-        row.addView(latency);
-
-        String badgeText = current ? "当前" : (p.sameSubnet ? "同网段" : "");
-        if (!badgeText.isEmpty()) {
-            TextView badge = Ui.centered(this, badgeText, 9.5f,
-                    current ? Ui.ON_ACCENT : Ui.BLUE, true);
-            badge.setBackground(Ui.pill(this,
-                    current ? Ui.ACCENT : 0x1A4F8EF7,
-                    current ? Ui.ACCENT : 0x334F8EF7));
-            badge.setPadding(Ui.dp(this, 7), Ui.dp(this, 3), Ui.dp(this, 7), Ui.dp(this, 3));
-            row.addView(badge);
-        }
-
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (client == null) return;
-                client.switchEndpoint(p.endpoint.label());
-                toast("正在切换到 " + p.endpoint.label() + "（仅本次会话）");
-                poller.postDelayed(new Runnable() {
-                    @Override public void run() { if (!destroyed) render(); }
-                }, 700);
-            }
-        });
-        return row;
-    }
-
-    private void maybeProbeEndpoints() {
-        if (target == null || endpointProbeRunning) return;
-        long now = System.currentTimeMillis();
-        if (endpointProbeAt > 0 && now - endpointProbeAt < 2500) return;
-        endpointProbeRunning = true;
-        endpointProbeAt = now;
-        final Target t = target;
-        new Thread(new Runnable() {
+        String body = "PID " + pid + " · CPU " + pct(p.optDouble("cpu", 0)) + " · " + bytes(p.optLong("mem", 0));
+        long gb = p.optLong("gpuMem", 0) + p.optLong("gpuShared", 0);
+        if (gb > 0) body += " · 显存 " + bytes(gb);
+        body += "\n↓ " + rate(p.optDouble("netDown", 0)) + " · ↑ " + rate(p.optDouble("netUp", 0))
+                + " · 磁盘 " + rate(p.optDouble("disk", 0));
+        if (!p.optString("exe", "").isEmpty()) body += "\n" + p.optString("exe", "");
+        final android.app.Dialog d = Ui.dialog(this, name, body, t("结束进程"), t("取消"), new Runnable() {
             @Override public void run() {
-                final List<EndpointSelector.Pick> got =
-                        EndpointSelector.probeAll(getApplicationContext(), t);
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        endpointProbeRunning = false;
-                        endpointPicks = got;
-                        endpointProbeAt = System.currentTimeMillis();
-                        if (!destroyed && TAB_SETTINGS.equals(tab)) render();
+                if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+                client.kill(pid, new ControlClient.Callback() {
+                    @Override public void onResult(boolean ok, JSONObject data, String error) {
+                        toast(ok ? t("已结束") + " " + name : t("操作失败") + "：" + friendly(error));
+                        if (ok) ui.postDelayed(new Runnable() {
+                            @Override public void run() { if (client != null) client.snapshot(); }
+                        }, 700);
                     }
                 });
             }
-        }, "endpoint-probe").start();
+        });
+        d.show();
     }
 
-    /* ------------------------------------------------------------ 弹窗/动作 */
-
-    private void confirmRelease() {
-        new AlertDialog.Builder(this)
-                .setTitle("释放内存")
-                .setMessage("轻量整理会修剪工作集；强力释放还会结束非关键进程。")
-                .setPositiveButton("轻量整理", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { release("trim"); }
-                })
-                .setNeutralButton("强力释放", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { release("full"); }
-                })
-                .setNegativeButton("取消", null)
-                .show();
-    }
-
-    private void release(String mode) {
-        toast("正在释放内存…");
+    private void releaseMemory(final String mode) {
+        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
         client.releaseMemory(mode, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
-                if (!ok) { toast("失败：" + friendly(error)); return; }
-                String msg = data == null ? "" : data.optString("message", "");
-                long freed = data == null ? 0 : data.optLong("freed", 0);
-                if (msg.isEmpty()) msg = "释放完成，回收 " + bytes(Math.max(0, freed));
-                toast(msg);
-                client.snapshot();
+                toast(ok ? t(mode.equals("full") ? "深度释放完成" : "轻度释放完成") : t("操作失败") + "：" + friendly(error));
+                if (ok && client != null) client.snapshot();
             }
         });
-    }
-
-    private void showMore() {
-        String[] items = {"刷新状态", "复制配对链接", "更换电脑", "关于 AILancher"};
-        new AlertDialog.Builder(this)
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        if (which == 0) { client.snapshot(); toast("正在刷新…"); }
-                        else if (which == 1) copy(target.url);
-                        else if (which == 2) finish();
-                        else showAbout();
-                    }
-                })
-                .show();
-    }
-
-    private void showAbout() {
-        new AlertDialog.Builder(this)
-                .setTitle("AILancher")
-                .setMessage("版本 2.0.0\n\n手机上管理 AILancher 的服务、资源与远程桌面。\n" +
-                        "远程宿主与配对全部由你自己的电脑提供；本 App 不连接任何官方服务器，仅直连。")
-                .setPositiveButton("知道了", null)
-                .show();
-    }
-
-    private void copy(String s) {
-        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("AILancher", s));
-        toast("已复制配对链接");
-    }
-
-    /* ------------------------------------------------------------ 小部件 */
-
-    private LinearLayout card() {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Ui.round(this, Ui.SURFACE, 16, Ui.STROKE, 1));
-        return c;
-    }
-
-    private LinearLayout row() {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        return r;
-    }
-
-    private LinearLayout.LayoutParams weight(int w, int leftMarginDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, w);
-        lp.leftMargin = Ui.dp(this, leftMarginDp);
-        return lp;
-    }
-
-    private LinearLayout.LayoutParams top(int dp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, dp);
-        return lp;
-    }
-
-    private View sectionTitle(String title, String right) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t = Ui.text(this, title, 15, Ui.TEXT, true);
-        r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        if (!TextUtils.isEmpty(right)) {
-            TextView v = Ui.text(this, right, 10, Ui.FAINT, false);
-            r.addView(v);
-        }
-        return r;
-    }
-
-    private View sectionHead(String title, String sub) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        TextView t = Ui.text(this, title, 27, Ui.TEXT, true);
-        c.addView(t);
-        if (!TextUtils.isEmpty(sub)) {
-            TextView s = Ui.text(this, sub, 11.5f, Ui.MUTED, false);
-            s.setPadding(0, Ui.dp(this, 5), 0, 0);
-            c.addView(s);
-        }
-        return c;
-    }
-
-    private View settingsSection(String title) {
-        TextView t = Ui.text(this, title, 12, Ui.MUTED, true);
-        t.setLetterSpacing(0.04f);
-        return t;
-    }
-
-    private View statCard(String label, String value, String sub, double pct, int accent) {
-        LinearLayout c = card();
-        c.setPadding(Ui.dp(this, 13), Ui.dp(this, 11), Ui.dp(this, 13), Ui.dp(this, 11));
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setBaselineAligned(false);
-        TextView l = Ui.text(this, label, 9.5f, Ui.MUTED, true);
-        l.setLetterSpacing(0.06f);
-        l.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(l, new LinearLayout.LayoutParams(0, Ui.dp(this, 18), 1f));
-        TextView dot = new TextView(this);
-        dot.setBackground(Ui.circle(this, accent == 0 ? Ui.ACCENT : accent, 0));
-        head.addView(dot, new LinearLayout.LayoutParams(Ui.dp(this, 6), Ui.dp(this, 6)));
-        c.addView(head);
-        TextView v = Ui.text(this, value, 20, Ui.TEXT, true);
-        v.setPadding(0, Ui.dp(this, 7), 0, 0);
-        v.setSingleLine(true);
-        v.setEllipsize(TextUtils.TruncateAt.END);
-        c.addView(v);
-        TextView s = Ui.text(this, sub == null ? "" : sub, 9.5f, Ui.FAINT, false);
-        s.setSingleLine(true);
-        s.setEllipsize(TextUtils.TruncateAt.END);
-        s.setPadding(0, Ui.dp(this, 3), 0, 0);
-        c.addView(s);
-        if (pct >= 0) c.addView(progress((int) Math.round(Math.max(0, Math.min(100, pct))), accent), progressLp());
-        else c.addView(new View(this), new LinearLayout.LayoutParams(1, Ui.dp(this, 10)));
-        return c;
-    }
-
-    private View progress(int pct, int color) {
-        ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        pb.setMax(100);
-        pb.setProgress(pct);
-        pb.setProgressTintList(ColorStateList.valueOf(color == 0 ? Ui.ACCENT : color));
-        pb.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF262B34));
-        return pb;
-    }
-
-    private LinearLayout.LayoutParams progressLp() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 4));
-        lp.topMargin = Ui.dp(this, 8);
-        return lp;
-    }
-
-    private View smallAction(String text, int color, View.OnClickListener click) {
-        TextView t = Ui.centered(this, text, 10, color, true);
-        t.setBackground(Ui.pill(this, 0x0014161B, 0x332A2E38));
-        t.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4));
-        t.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 25));
-        lp.leftMargin = Ui.dp(this, 6);
-        t.setLayoutParams(lp);
-        return t;
-    }
-
-    private View dialogAction(String text, int color, View.OnClickListener click) {
-        boolean solidAccent = color == Ui.ACCENT;
-        TextView t = Ui.centered(this, text, 12, solidAccent ? Ui.ON_ACCENT : color, true);
-        t.setBackground(Ui.round(this, solidAccent ? Ui.ACCENT : Ui.SURFACE_2, 10,
-                solidAccent ? 0 : Ui.STROKE, 1));
-        t.setOnClickListener(click);
-        t.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 38)));
-        return t;
-    }
-
-    private View infoRow(String k, String v) {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        TextView key = Ui.text(this, k, 10.5f, Ui.MUTED, false);
-        r.addView(key, new LinearLayout.LayoutParams(Ui.dp(this, 52), ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView val = Ui.text(this, v == null ? "" : v, 10.5f, Ui.TEXT, false);
-        val.setSingleLine(true);
-        val.setEllipsize(TextUtils.TruncateAt.END);
-        r.addView(val, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return r;
-    }
-
-    private View miniStat(String label, String value, int color) {
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setGravity(Gravity.CENTER);
-        TextView l = Ui.centered(this, label, 9, Ui.FAINT, false);
-        TextView v = Ui.centered(this, value, 15, color, true);
-        v.setPadding(0, Ui.dp(this, 3), 0, 0);
-        c.addView(l);
-        c.addView(v);
-        return c;
-    }
-
-    private JSONObject findService(String id) {
-        JSONArray arr = snap == null ? null : snap.optJSONArray("services");
-        if (arr == null) return null;
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject s = arr.optJSONObject(i);
-            if (s != null && id.equals(s.optString("id"))) return s;
-        }
-        return null;
     }
 
     /* ------------------------------------------------------------ 格式化 */
@@ -1445,73 +1470,59 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     }
 
     private String uptime(long s) {
-        if (s <= 0) return "刚刚";
-        long d = s / 86400;
-        long h = (s % 86400) / 3600;
-        long m = (s % 3600) / 60;
+        if (s <= 0) return "";
+        long d = s / 86400, h = (s % 86400) / 3600, m = (s % 3600) / 60;
         if (d > 0) return d + " 天 " + h + " 小时";
         if (h > 0) return h + " 小时 " + m + " 分";
         return Math.max(1, m) + " 分钟";
     }
 
-    private String shortName(String s) {
-        if (s == null) return "";
-        String x = s.replace("(R)", "").replace("(TM)", "").replace("CPU", "").trim();
-        return x.length() > 22 ? x.substring(0, 22) + "…" : x;
-    }
-
     private String first(String s) {
-        return s == null || s.isEmpty() ? "?" : s.substring(0, 1).toUpperCase(Locale.ROOT);
+        if (s == null || s.isEmpty()) return "?";
+        return s.substring(0, 1).toUpperCase(Locale.ROOT);
     }
 
     private String stateLabel(String st) {
-        if ("running".equals(st)) return "运行中";
-        if ("starting".equals(st)) return "启动中";
-        if ("stopping".equals(st)) return "停止中";
-        if ("error".equals(st)) return "异常";
-        return "已停止";
+        if ("running".equals(st)) return t("运行中");
+        if ("starting".equals(st)) return t("启动中");
+        if ("stopping".equals(st)) return t("停止中");
+        if ("error".equals(st)) return t("异常");
+        return t("已停止");
     }
 
     private int stateColor(String st) {
-        if ("running".equals(st)) return Ui.ACCENT;
-        if ("error".equals(st)) return Ui.DANGER;
+        if ("running".equals(st)) return Ui.ON_PRIMARY_CONTAINER;
+        if ("error".equals(st)) return Ui.WARN;
         if ("starting".equals(st) || "stopping".equals(st)) return Ui.BLUE;
         return Ui.MUTED;
     }
 
     private int stateBg(String st) {
-        if ("running".equals(st)) return 0x1A46C98B;
-        if ("error".equals(st)) return 0x1AF2555A;
-        if ("starting".equals(st) || "stopping".equals(st)) return 0x1A4C8DF6;
-        return 0x1A2A2E38;
-    }
-
-    private int stateStroke(String st) {
-        if ("running".equals(st)) return 0x3346C98B;
-        if ("error".equals(st)) return 0x33F2555A;
-        if ("starting".equals(st) || "stopping".equals(st)) return 0x334C8DF6;
-        return 0x332A2E38;
+        if ("running".equals(st)) return Ui.PRIMARY_CONTAINER;
+        if ("error".equals(st)) return 0x33F2B8B5;
+        if ("starting".equals(st) || "stopping".equals(st)) return 0x33264B73;
+        return Ui.SURFACE_3;
     }
 
     private String actionLabel(String a) {
-        if ("start".equals(a)) return "启动";
-        if ("stop".equals(a)) return "停止";
-        if ("restart".equals(a)) return "重启";
+        if ("start".equals(a)) return t("已启动");
+        if ("stop".equals(a)) return t("已停止");
+        if ("restart".equals(a)) return t("已重启");
         return a;
     }
 
     private String friendly(String e) {
-        if (e == null || e.isEmpty()) return "未知错误";
-        if (e.startsWith("service-not-found")) return "服务不存在";
-        if (e.startsWith("unknown-action")) return "不支持的操作";
-        if (e.startsWith("protected-process")) return "这是系统关键进程，已拒绝结束";
-        if ("protected-pid".equals(e)) return "不能结束这个进程";
-        if ("process-not-found".equals(e)) return "进程已退出或无法读取";
-        if ("host-unavailable".equals(e)) return "电脑端没有启用手机控制台";
+        if (e == null || e.isEmpty()) return t("未知错误");
+        if (e.startsWith("service-not-found")) return t("服务不存在");
+        if (e.startsWith("unknown-action")) return t("不支持的操作");
+        if (e.startsWith("protected-process")) return t("系统关键进程，已拒绝");
+        if (e.startsWith("protected-pid")) return t("该进程受保护");
+        if (e.startsWith("process-not-found")) return t("进程已退出");
+        if (e.startsWith("host-unavailable")) return t("电脑端未启用手机控制台");
+        if (e.contains("pairing-replaced") || e.contains("auth-failed") || e.contains("配对链接")) return t("配对已失效，请重新配对");
+        if (e.contains("尚未连接")) return t("尚未连接电脑");
         return e;
     }
 
-    private void toast(String s) {
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
-    }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }

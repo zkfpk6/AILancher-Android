@@ -1,12 +1,12 @@
-# AILancher 安卓客户端构建脚本（无需 Android Studio / Gradle）
+﻿# AILancher 安卓客户端构建脚本（无需 Android Studio / Gradle）
 # 源码在 android-source，工具链与产物统一放在同级 build：
 #   build\toolchain\android（JDK 17 / build-tools 34.0.0 / platform android-34 / zxing）
 #   build\android\build（中间产物）  build\android\release（最终 APK）
 param(
     [string]$Toolchain = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android'),
-    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.0.0.apk'),
-    [string]$VersionName = '2.0.0',
-    [int]$VersionCode = 9,
+    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.2.0.apk'),
+    [string]$VersionName = '2.2.0',
+    [int]$VersionCode = 11,
     [string]$ZxingJar = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android\libs\zxing-core-3.5.3.jar')
 )
 $ErrorActionPreference = 'Stop'
@@ -28,7 +28,7 @@ if ($LASTEXITCODE) { throw 'aapt2 compile failed' }
 Write-Host '[2/7] aapt2 link'
 & "$bt\aapt2.exe" link -o "$build\base.apk" -I $androidJar --manifest "$root\AndroidManifest.xml" `
     "$build\res.zip" --java "$build\gen" --auto-add-overlay `
-    --min-sdk-version 23 --target-sdk-version 34 --version-code $VersionCode --version-name $VersionName
+    --min-sdk-version 26 --target-sdk-version 34 --version-code $VersionCode --version-name $VersionName
 if ($LASTEXITCODE) { throw 'aapt2 link failed' }
 
 Write-Host '[3/7] javac'
@@ -42,7 +42,7 @@ Write-Host '[4/7] d8'
 # 先把编译产物打成 jar：类多了以后逐个传 .class 会超过 Windows 命令行长度限制
 & "$jdk\bin\jar.exe" --create --file "$build\classes.jar" -C "$build\classes" .
 if ($LASTEXITCODE) { throw 'jar failed' }
-& "$bt\d8.bat" --release --min-api 23 --lib $androidJar --output "$build\dex" "$build\classes.jar" $ZxingJar
+& "$bt\d8.bat" --release --min-api 26 --lib $androidJar --output "$build\dex" "$build\classes.jar" $ZxingJar
 if ($LASTEXITCODE) { throw 'd8 failed' }
 if (-not (Test-Path "$build\dex\classes.dex")) { throw 'classes.dex not produced' }
 
@@ -91,3 +91,4 @@ if ($LASTEXITCODE) { throw 'apksigner verify failed' }
 & "$bt\aapt2.exe" dump badging $Output | Select-String -Pattern '^package:|^sdkVersion|^targetSdkVersion|^uses-permission|application-label:|launchable-activity' | ForEach-Object { $_.Line }
 Get-FileHash $Output -Algorithm SHA256 | ForEach-Object { "SHA256: $($_.Hash)" }
 "APK: $Output ($([math]::Round((Get-Item $Output).Length/1KB)) KB)"
+

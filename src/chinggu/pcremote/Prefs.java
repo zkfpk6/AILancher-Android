@@ -27,12 +27,82 @@ final class Prefs {
     private static final String KEY_STREAM_HEIGHT = "stream_height";
     private static final String KEY_STREAM_FPS = "stream_fps";
     private static final String KEY_STREAM_LADDER = "stream_ladder";
+    private static final String KEY_LANGUAGE = "language";
+    private static final String KEY_AUTO_UPDATE = "auto_check_update";
+    private static final String KEY_PC_SYNC = "pc_sync_settings";
+    private static final String KEY_GITHUB_TOKEN = "github_token";
+    private static final String KEY_MIRROR_ENABLED = "mirror_enabled";
+    private static final String KEY_MIRRORS_JSON = "mirrors_json";
+    private static final String KEY_PC_SETTINGS_JSON = "pc_settings_cache";
+    private static final String KEY_PC_SETTINGS_AT = "pc_settings_at";
+    private static final String KEY_UPDATE_VERSION = "update_version";
+    private static final String KEY_UPDATE_URL = "update_url";
+    private static final String KEY_UPDATE_AT = "update_checked_at";
+    private static final String KEY_UPDATE_ERROR = "update_error";
     private static final int MAX = 12;
 
     private Prefs() {}
 
     static SharedPreferences sp(Context c) {
         return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    /* ------------------------------------------------------------ 应用设置 / 国际化 / 更新 / 同步 PC 配置 */
+
+    static String language(Context c) { return sp(c).getString(KEY_LANGUAGE, "zh"); }
+
+    static void setLanguage(Context c, String lang) {
+        sp(c).edit().putString(KEY_LANGUAGE, "en".equals(lang) ? "en" : "zh").apply();
+        I18n.apply(c);
+    }
+
+    static boolean autoCheckUpdate(Context c) { return sp(c).getBoolean(KEY_AUTO_UPDATE, true); }
+    static void setAutoCheckUpdate(Context c, boolean v) { sp(c).edit().putBoolean(KEY_AUTO_UPDATE, v).apply(); }
+
+    static boolean pcSync(Context c) { return sp(c).getBoolean(KEY_PC_SYNC, false); }
+    static void setPcSync(Context c, boolean v) { sp(c).edit().putBoolean(KEY_PC_SYNC, v).apply(); }
+
+    static String githubToken(Context c) { return sp(c).getString(KEY_GITHUB_TOKEN, ""); }
+    static void setGithubToken(Context c, String v) { sp(c).edit().putString(KEY_GITHUB_TOKEN, v == null ? "" : v).apply(); }
+
+    static boolean mirrorEnabled(Context c) { return sp(c).getBoolean(KEY_MIRROR_ENABLED, false); }
+    static void setMirrorEnabled(Context c, boolean v) { sp(c).edit().putBoolean(KEY_MIRROR_ENABLED, v).apply(); }
+
+    static String mirrorsJson(Context c) { return sp(c).getString(KEY_MIRRORS_JSON, ""); }
+    static void setMirrorsJson(Context c, String v) { sp(c).edit().putString(KEY_MIRRORS_JSON, v == null ? "" : v).apply(); }
+
+    static String pcSettingsCache(Context c) { return sp(c).getString(KEY_PC_SETTINGS_JSON, ""); }
+    static long pcSettingsAt(Context c) { return sp(c).getLong(KEY_PC_SETTINGS_AT, 0); }
+
+    /** 缓存从电脑端读取的 token / 镜像站配置，并写入本地常用项便于更新检查使用。 */
+    static void cachePcSettings(Context c, JSONObject data) {
+        if (data == null) return;
+        sp(c).edit()
+                .putString(KEY_PC_SETTINGS_JSON, data.toString())
+                .putLong(KEY_PC_SETTINGS_AT, System.currentTimeMillis())
+                .apply();
+        if (pcSync(c)) {
+            SharedPreferences.Editor e = sp(c).edit();
+            e.putString(KEY_GITHUB_TOKEN, data.optString("githubToken", ""));
+            e.putBoolean(KEY_MIRROR_ENABLED, data.optBoolean("githubMirrorEnabled", false));
+            JSONArray mirrors = data.optJSONArray("mirrors");
+            if (mirrors != null) e.putString(KEY_MIRRORS_JSON, mirrors.toString());
+            e.apply();
+        }
+    }
+
+    static String updateVersion(Context c) { return sp(c).getString(KEY_UPDATE_VERSION, ""); }
+    static String updateUrl(Context c) { return sp(c).getString(KEY_UPDATE_URL, ""); }
+    static long updateCheckedAt(Context c) { return sp(c).getLong(KEY_UPDATE_AT, 0); }
+    static String updateError(Context c) { return sp(c).getString(KEY_UPDATE_ERROR, ""); }
+
+    static void saveUpdateCheck(Context c, String version, String url, String error) {
+        sp(c).edit()
+                .putString(KEY_UPDATE_VERSION, version == null ? "" : version)
+                .putString(KEY_UPDATE_URL, url == null ? "" : url)
+                .putString(KEY_UPDATE_ERROR, error == null ? "" : error)
+                .putLong(KEY_UPDATE_AT, System.currentTimeMillis())
+                .apply();
     }
 
     /* ------------------------------------------------------------ 手机侧画面参数（默认自适应 720p·30） */

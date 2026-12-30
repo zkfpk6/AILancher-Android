@@ -61,6 +61,8 @@ final class ControlClient {
     private volatile long lastPingAt;
     private volatile String hostName = "";
     private volatile int rtt = -1;
+    private volatile String endpointLabel = "";
+    private volatile long endpointLatency = -1;
 
     ControlClient(Context ctx, Target target, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -72,6 +74,8 @@ final class ControlClient {
     boolean isReady() { return ready; }
     int rtt() { return rtt; }
     String hostName() { return hostName; }
+    String currentEndpoint() { return endpointLabel; }
+    long endpointLatency() { return endpointLatency; }
 
     /** 设置页手动选端点：立即断开当前连接，下一次循环强制用这个地址重连；不写 Prefs。 */
     void switchEndpoint(String endpoint) {
@@ -117,11 +121,15 @@ final class ControlClient {
                 postState("offline", "没有可用地址");
                 break;
             }
+            endpointLabel = pick.endpoint.label();
+            endpointLatency = pick.latencyMs;
             postState("connecting", "自动选择端点：" + pick.stateLabel());
             Ws conn = null;
             boolean hadReady = false;
             try {
                 conn = Ws.connect(target, pick.endpoint, 8000);
+                endpointLabel = pick.endpoint.label();
+                endpointLatency = pick.latencyMs;
                 Prefs.noteEndpoint(ctx, target.url, pick.endpoint.label(), pick.latencyMs);
                 if (stopped) { conn.close(); break; }
                 if (reconnectRequested) { conn.close(); continue; }
@@ -256,6 +264,7 @@ final class ControlClient {
             int id = f.optInt("id", -1);
             boolean ok = f.optBoolean("ok", false);
             JSONObject dataObj = f.optJSONObject("data");
+            if (dataObj != null) stripNulls(dataObj);
             String error = f.optString("error", "");
             Pending p;
             synchronized (pending) { p = pending.remove(id); }
@@ -287,12 +296,38 @@ final class ControlClient {
 
     /* ------------------------------------------------------------ 请求 */
 
+    /** 去掉 JSON null（PC 端 Option::None 序列化为 null；Android optString 会得到 "null"）。 */
+    static void stripNulls(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            java.util.List<String> drop = new java.util.ArrayList<String>();
+            Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                Object v = o.opt(k);
+                if (v == null || v == JSONObject.NULL) drop.add(k);
+                else if (v instanceof JSONObject || v instanceof JSONArray) stripNulls(v);
+            }
+            for (String k : drop) o.remove(k);
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                Object v = a.opt(i);
+                if (v instanceof JSONObject || v instanceof JSONArray) stripNulls(v);
+            }
+        }
+    }
+
     void snapshot() {
         request("snapshot", null, null);
     }
 
     /** `cmd` 是 ctl 子命令；`extra` 里的字段会原样并入请求。 */
     void request(String cmd, JSONObject extra, Callback cb) {
+        request(cmd, extra, cb, 10000);
+    }
+
+    void request(String cmd, JSONObject extra, Callback cb, long timeoutMs) {
         if (!ready) {
             if (cb != null) cb.onResult(false, null, "尚未连接电脑");
             return;
@@ -319,7 +354,7 @@ final class ControlClient {
                         synchronized (pending) { p = pending.remove(id); }
                         if (p != null && p.cb != null) p.cb.onResult(false, null, "请求超时");
                     }
-                }, 10000);
+                }, timeoutMs);
             }
         } catch (Exception e) {
             if (cb != null) cb.onResult(false, null, e.getMessage() == null ? "请求失败" : e.getMessage());
