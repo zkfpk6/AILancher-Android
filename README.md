@@ -1,5 +1,7 @@
 # AILancher-Android · 原生客户端（APK 2.0.0）
 
+独立仓库：https://github.com/zkfpk6/AILancher-Android · 文档索引：[docs/00_索引.md](docs/00_索引.md)
+
 AILancher v2.0.0「远程控制」的手机端。**原生 Android App，不是 WebView 壳**：手机端按 Alma 安卓端的信息架构重做——首次启动是整屏配对门（扫描二维码 / 粘贴配对链接），配对后是「设备」列表与五页控制台（概览 / 服务 / 资源 / 远程 / 设置）；远程画面全屏，底部按键页提供「画面」按钮在手机侧设置分辨率与帧率。抓屏、输入注入、端到端加密、配对全部在 PC 侧 AILancher 完成，手机只负责显示与采集输入；仅直连，不内置中继。
 
 ## 产物
