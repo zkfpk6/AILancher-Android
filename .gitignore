@@ -1,0 +1,21 @@
+# 本地构建/产物（实际构建目录在 E:\AILancher\build，这里兜底防止误提交）
+build/
+dist/
+buildx/
+*.apk
+*.idsig
+
+# 本地签名材料不进仓库（由维护者本地保留）
+keystore/
+*.jks
+*.keystore
+signing.properties
+
+# 编辑器/系统临时文件
+.gradle/
+.idea/
+*.iml
+local.properties
+*.log
+.DS_Store
+Thumbs.db

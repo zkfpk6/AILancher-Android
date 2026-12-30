@@ -1,0 +1,222 @@
+package chinggu.pcremote;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 已配对电脑列表（SharedPreferences 里的 JSON 数组，最多 12 台）。 */
+final class Prefs {
+    static final class Host {
+        String url = "";
+        String name = "";
+        long last = 0;
+        List<String> endpoints = new ArrayList<String>();
+        String lastEndpoint = "";
+        long lastLatency = -1;
+    }
+
+    private static final String FILE = "pcremote";
+    private static final String KEY_HOSTS = "hosts";
+    private static final String KEY_URL = "last_url";
+    private static final String KEY_STREAM_ADAPTIVE = "stream_adaptive";
+    private static final String KEY_STREAM_HEIGHT = "stream_height";
+    private static final String KEY_STREAM_FPS = "stream_fps";
+    private static final String KEY_STREAM_LADDER = "stream_ladder";
+    private static final int MAX = 12;
+
+    private Prefs() {}
+
+    static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    /* ------------------------------------------------------------ 手机侧画面参数（默认自适应 720p·30） */
+
+    static boolean streamAdaptive(Context c) {
+        return sp(c).getBoolean(KEY_STREAM_ADAPTIVE, true);
+    }
+
+    static int streamHeight(Context c) {
+        return sp(c).getInt(KEY_STREAM_HEIGHT, 720);
+    }
+
+    static int streamFps(Context c) {
+        return sp(c).getInt(KEY_STREAM_FPS, 30);
+    }
+
+    static int streamLadder(Context c) {
+        return sp(c).getInt(KEY_STREAM_LADDER, 3);
+    }
+
+    static void saveStream(Context c, boolean adaptive, int height, int fps, int ladder) {
+        sp(c).edit()
+                .putBoolean(KEY_STREAM_ADAPTIVE, adaptive)
+                .putInt(KEY_STREAM_HEIGHT, height)
+                .putInt(KEY_STREAM_FPS, fps)
+                .putInt(KEY_STREAM_LADDER, ladder)
+                .apply();
+    }
+
+    static List<Host> hosts(Context c) {
+        List<Host> out = new ArrayList<>();
+        String raw = sp(c).getString(KEY_HOSTS, "");
+        if (raw == null || raw.isEmpty()) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                Host h = new Host();
+                h.url = o.optString("url", "");
+                h.name = o.optString("name", "");
+                h.last = o.optLong("last", 0);
+                h.lastEndpoint = o.optString("lastEndpoint", "");
+                h.lastLatency = o.optLong("lastLatency", -1);
+                JSONArray eps = o.optJSONArray("endpoints");
+                if (eps != null) {
+                    for (int j = 0; j < eps.length(); j++) {
+                        String ep = eps.optString(j, "");
+                        if (!ep.isEmpty()) h.endpoints.add(ep);
+                    }
+                }
+                if (!h.url.isEmpty()) out.add(h);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    /** 连接成功（或发起连接）时记录/更新一台电脑；同一访问密钥视为同一台电脑。 */
+    static void remember(Context c, Target t, String name) {
+        List<Host> list = hosts(c);
+        Host found = null;
+        for (Host h : list) {
+            if (sameHost(h, t)) { found = h; break; }
+        }
+        if (found == null) {
+            found = new Host();
+            found.url = t.url;
+            list.add(0, found);
+        } else {
+            list.remove(found);
+            found.url = t.url;
+            list.add(0, found);
+        }
+        found.last = System.currentTimeMillis();
+        found.name = (name == null || name.isEmpty()) ? found.name : name;
+        if (found.name == null || found.name.isEmpty()) found.name = t.display;
+        if (!t.endpoints.isEmpty()) {
+            List<String> eps = new ArrayList<String>();
+            for (Target.Endpoint e : t.endpoints) eps.add(e.label());
+            found.endpoints = eps;
+        }
+        while (list.size() > MAX) list.remove(list.size() - 1);
+        save(c, list);
+        sp(c).edit().putString(KEY_URL, t.url).apply();
+    }
+
+    /** 链接里的访问密钥 k 是电脑身份；没有 k 的旧链接才退回按完整 URL 识别。 */
+    private static boolean sameHost(Host h, Target t) {
+        if (h.url.equals(t.url)) return true;
+        if (t.code == null || t.code.isEmpty()) return false;
+        Target old = Target.parse(h.url);
+        return old != null && t.code.equals(old.code);
+    }
+
+    /** 按 URL 或访问密钥找同一台电脑；地址同步重写 Host.url 后旧 URL 仍能命中。 */
+    private static Host findHost(List<Host> list, String url) {
+        Target t = Target.parse(url);
+        for (Host h : list) {
+            if (h.url.equals(url)) return h;
+            if (t != null && t.code != null && !t.code.isEmpty()) {
+                Target old = Target.parse(h.url);
+                if (old != null && t.code.equals(old.code)) return h;
+            }
+        }
+        return null;
+    }
+
+    private static int indexOfHost(List<Host> list, String url) {
+        Host h = findHost(list, url);
+        return h == null ? -1 : list.indexOf(h);
+    }
+
+    /**
+     * PC 连接成功/地址变化时静默同步过来的最新端点。
+     * 同步时同时把 Host.url 重写成包含新端点的短链接，避免 App 重启后退回旧地址。
+     */
+    static void updateEndpoints(Context c, String url, List<String> endpoints, int port) {
+        if (endpoints == null || endpoints.isEmpty()) return;
+        List<Host> list = hosts(c);
+        Host found = findHost(list, url);
+        if (found == null) return;
+        boolean changed = false;
+        String nextUrl = Target.linkWithEndpoints(found.url, endpoints, port);
+        if (nextUrl != null && !nextUrl.equals(found.url)) {
+            found.url = nextUrl;
+            changed = true;
+        }
+        if (!found.endpoints.equals(endpoints)) {
+            found.endpoints = new ArrayList<String>(endpoints);
+            changed = true;
+        }
+        if (found.lastEndpoint.isEmpty() || !endpoints.contains(found.lastEndpoint)) {
+            found.lastEndpoint = endpoints.get(0);
+            changed = true;
+        }
+        if (changed) save(c, list);
+        String last = sp(c).getString(KEY_URL, "");
+        if (changed && (last.equals(url) || last.equals(nextUrl))) {
+            sp(c).edit().putString(KEY_URL, found.url).apply();
+        }
+    }
+
+    /** 记录本次自动选中的端点和延迟，设备列表/远程页可以据此展示。 */
+    static void noteEndpoint(Context c, String url, String endpoint, long latencyMs) {
+        List<Host> list = hosts(c);
+        Host h = findHost(list, url);
+        if (h == null) return;
+        h.lastEndpoint = endpoint == null ? "" : endpoint;
+        h.lastLatency = latencyMs;
+        h.last = System.currentTimeMillis();
+        save(c, list);
+    }
+
+    static void rename(Context c, String url, String name) {
+        List<Host> list = hosts(c);
+        Host h = findHost(list, url);
+        if (h != null) { h.name = name; save(c, list); }
+    }
+
+    static void remove(Context c, String url) {
+        List<Host> list = hosts(c);
+        int idx = indexOfHost(list, url);
+        if (idx >= 0) { list.remove(idx); save(c, list); }
+    }
+
+    static String lastUrl(Context c) {
+        return sp(c).getString(KEY_URL, "");
+    }
+
+    private static void save(Context c, List<Host> list) {
+        JSONArray arr = new JSONArray();
+        for (Host h : list) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("url", h.url);
+                o.put("name", h.name);
+                o.put("last", h.last);
+                o.put("lastEndpoint", h.lastEndpoint);
+                o.put("lastLatency", h.lastLatency);
+                JSONArray eps = new JSONArray();
+                for (String ep : h.endpoints) eps.put(ep);
+                o.put("endpoints", eps);
+                arr.put(o);
+            } catch (Exception ignored) { }
+        }
+        sp(c).edit().putString(KEY_HOSTS, arr.toString()).apply();
+    }
+}
