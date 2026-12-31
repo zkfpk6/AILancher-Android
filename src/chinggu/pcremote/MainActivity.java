@@ -84,8 +84,8 @@ public class MainActivity extends Activity {
         String text = data.getStringExtra(ScanActivity.EXTRA_RESULT);
         if (TextUtils.isEmpty(text)) return;
         String url = normalize(text, "");
-        if (url == null || Target.parse(url) == null) {
-            toast(t("二维码不是有效的配对链接"));
+        if (!Target.isPairing(url)) {
+            toast(t("不是 AILancher 配对二维码，请扫 Windows 远程页上的配对码"));
             return;
         }
         addingDevice = false;
@@ -209,8 +209,8 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) {
                 String raw = link.getText() == null ? "" : link.getText().toString().trim();
                 String url = normalize(raw, "");
-                if (url == null || Target.parse(url) == null) {
-                    toast(t("链接无效"));
+                if (!Target.isPairing(url)) {
+                    toast(t("不是 AILancher 配对链接，请从 Windows 远程页复制"));
                     return;
                 }
                 d.dismiss();
@@ -330,8 +330,12 @@ public class MainActivity extends Activity {
 
     private String deviceName(Prefs.Host h, Target t) {
         String name = h == null || h.name == null ? "" : h.name.trim();
-        if (name.isEmpty() || name.matches("\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?")) {
-            return t == null ? "AILancher" : t.display;
+        if (name.isEmpty()
+                || name.matches("\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?")
+                || "AILancher".equalsIgnoreCase(name)
+                || "AILanucher".equalsIgnoreCase(name)
+                || "Windows-PC".equalsIgnoreCase(name)) {
+            return t == null ? "Windows" : t.display;
         }
         return name;
     }
@@ -411,12 +415,19 @@ public class MainActivity extends Activity {
         d.show();
     }
 
-    private static String ago(long t) {
+    private String ago(long t) {
         long d = Math.max(0, System.currentTimeMillis() - t);
-        if (d < 60 * 1000) return "刚刚";
-        if (d < 60 * 60 * 1000) return (d / 60000) + " 分钟前";
-        if (d < 24 * 60 * 60 * 1000) return (d / 3600000) + " 小时前";
-        return new SimpleDateFormat("M月d日", Locale.CHINA).format(new Date(t));
+        if (d < 60 * 1000) return I18n.t(this, "刚刚");
+        if (d < 60 * 60 * 1000) {
+            long m = d / 60000;
+            return I18n.isEn(this) ? m + I18n.t(this, " 分钟前") : m + " 分钟前";
+        }
+        if (d < 24 * 60 * 60 * 1000) {
+            long h = d / 3600000;
+            return I18n.isEn(this) ? h + I18n.t(this, " 小时前") : h + " 小时前";
+        }
+        return new SimpleDateFormat(I18n.isEn(this) ? "MMM d" : "M月d日",
+                I18n.isEn(this) ? Locale.ENGLISH : Locale.CHINA).format(new Date(t));
     }
 
     /* ------------------------------------------------------------ 连接 */
@@ -434,7 +445,12 @@ public class MainActivity extends Activity {
         String raw = extractUrl(intent);
         if (raw == null) return false;
         String url = normalize(raw, "");
-        if (url == null || Target.parse(url) == null) return false;
+        if (!Target.isPairing(url)) {
+            if (!TextUtils.isEmpty(raw)) {
+                toast(t("不是 AILancher 配对链接，请从 Windows 远程页复制"));
+            }
+            return false;
+        }
         connect(url);
         return true;
     }
@@ -534,3 +550,4 @@ public class MainActivity extends Activity {
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }
+

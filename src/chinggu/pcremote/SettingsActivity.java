@@ -40,12 +40,16 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     private View topDot;
     private boolean probing;
     private boolean wasReady;
+    private int restoreScrollY = -1;
+    private static int pendingScrollY = -1;
     private List<EndpointSelector.Pick> picks = Collections.emptyList();
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        restoreScrollY = pendingScrollY;
+        pendingScrollY = -1;
         I18n.apply(this);
         Theme.sync(this);
         target = Target.parse(getIntent().getStringExtra(EXTRA_URL));
@@ -53,11 +57,34 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         getWindow().setNavigationBarColor(Ui.BG);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         buildShell();
+        boolean restoring = restoreScrollY >= 0;
         renderAll();
+        if (restoring) fadeIn();
         if (target != null) {
             client = new ControlClient(this, target, this);
             client.start();
         }
+    }
+
+    /** 主题/主色切换：不重建 Activity、不断开连接，只按新色板重画当前页并做淡入过渡。 */
+    private void applyAppearance(final Runnable change) {
+        final int y = scroll == null ? 0 : scroll.getScrollY();
+        change.run();
+        Theme.apply(this);
+        Theme.adopt(this);
+        restoreScrollY = y;
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().setNavigationBarColor(Ui.BG);
+        Theme.systemBars(this);
+        buildShell();
+        renderAll();
+        fadeIn();
+    }
+
+    private void fadeIn() {
+        final View v = getWindow().getDecorView().findViewById(android.R.id.content);
+        v.setAlpha(0f);
+        v.animate().alpha(1f).setDuration(180).start();
     }
 
     @Override
@@ -116,7 +143,8 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
 
     private void renderAll() {
         if (content == null) return;
-        int y = scroll.getScrollY();
+        int y = restoreScrollY >= 0 ? restoreScrollY : scroll.getScrollY();
+        restoreScrollY = -1;
         content.removeAllViews();
         addSection(t("连接"));
         addConnectionCard();
@@ -130,6 +158,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         addSyncCard();
         addSection(t("关于"));
         addAboutCard();
+        updateHeader();
         scroll.post(new Runnable() {
             @Override public void run() { scroll.scrollTo(0, Math.min(y, scroll.getChildAt(0) == null ? 0 : scroll.getChildAt(0).getHeight())); }
         });
@@ -155,9 +184,11 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
 
     private void addConnectionCard() {
         LinearLayout c = card();
-        String ep = client == null ? "" : client.currentEndpoint();
-        if (ep == null || ep.isEmpty()) ep = host().lastEndpoint;
-        if (ep == null || ep.isEmpty()) ep = "—";
+        if (target == null) {
+            c.addView(plainRow(t("没有有效的配对链接"), null, null));
+            return;
+        }
+        String ep = currentEndpointLabel();
         LinearLayout cur = new LinearLayout(this);
         cur.setOrientation(LinearLayout.VERTICAL);
         cur.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
@@ -175,10 +206,6 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         c.addView(cur);
         c.addView(Ui.divider(this));
 
-        if (target == null) {
-            c.addView(plainRow(t("没有有效的配对链接"), null, null));
-            return;
-        }
         List<Target.Endpoint> list = target.endpoints;
         if (!picks.isEmpty()) {
             for (final EndpointSelector.Pick p : picks) {
@@ -312,8 +339,9 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
             TextView chip = Ui.chip(this, Theme.modeLabel(this, mode), mode.equals(cur), new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (mode.equals(Prefs.theme(SettingsActivity.this))) return;
-                    Prefs.setTheme(SettingsActivity.this, mode);
-                    recreate();
+                    applyAppearance(new Runnable() {
+                        @Override public void run() { Prefs.setTheme(SettingsActivity.this, mode); }
+                    });
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 36), 1f);
@@ -346,8 +374,9 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
             dot.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (idx == Prefs.accent(SettingsActivity.this)) return;
-                    Prefs.setAccent(SettingsActivity.this, idx);
-                    recreate();
+                    applyAppearance(new Runnable() {
+                        @Override public void run() { Prefs.setAccent(SettingsActivity.this, idx); }
+                    });
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1f);
@@ -429,14 +458,25 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     private void addAboutCard() {
         LinearLayout c = card();
         LinearLayout ver = Ui.row(this);
-        ver.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-        ver.addView(Ui.icon(this, R.drawable.ic_info, 20, Ui.MUTED), new LinearLayout.LayoutParams(Ui.dp(this, 26), Ui.dp(this, 26)));
+        ver.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 12));
+        ver.addView(Ui.icon(this, R.drawable.ic_info, 22, Ui.PRIMARY), new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30)));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(Ui.text(this, t("版本"), 12, Ui.MUTED, false));
-        col.addView(Ui.title(this, "AILancher " + UpdateChecker.currentVersion(this), 15, Ui.TEXT));
+        col.addView(Ui.title(this, "AILancher " + UpdateChecker.currentVersion(this), 17, Ui.TEXT));
+        TextView tag = Ui.text(this, t("Android 控制器 · 连接 Windows 控制本地服务与桌面"), 11.5f, Ui.MUTED, false);
+        tag.setPadding(0, Ui.dp(this, 3), 0, 0);
+        col.addView(tag);
         ver.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         c.addView(ver);
+
+        c.addView(Ui.divider(this));
+        c.addView(infoRow(t("版本号"), UpdateChecker.currentVersion(this) + " (" + versionCode() + ")"));
+        c.addView(Ui.divider(this));
+        c.addView(infoRow(t("包名"), getPackageName()));
+        c.addView(Ui.divider(this));
+        c.addView(infoRow(t("安装时间"), installTime()));
+        c.addView(Ui.divider(this));
+        c.addView(infoRow(t("安装包大小"), apkSize()));
         c.addView(Ui.divider(this));
         c.addView(switchRow(t("自动检查更新"), null, Prefs.autoCheckUpdate(this), new Ui.OnToggle() {
             @Override public void onToggle(boolean checked) {
@@ -469,6 +509,99 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         blp.topMargin = Ui.dp(this, 10);
         upd.addView(btn, blp);
         c.addView(upd);
+
+        addSection(t("链接"));
+        LinearLayout links = card();
+        links.addView(linkRow(R.drawable.ic_remote, t("Windows 端 AILancher"),
+                t("被控端：先装 Windows 并开启远程控制"),
+                "https://github.com/zkfpk6/AILancher/releases/latest"));
+        links.addView(Ui.divider(this));
+        links.addView(linkRow(R.drawable.ic_cloud, t("Android 仓库"),
+                "github.com/zkfpk6/AILancher-Android",
+                "https://github.com/zkfpk6/AILancher-Android"));
+        links.addView(Ui.divider(this));
+        links.addView(linkRow(R.drawable.ic_download, t("发布页"),
+                t("历史版本与更新说明"),
+                "https://github.com/zkfpk6/AILancher-Android/releases"));
+        links.addView(Ui.divider(this));
+        links.addView(linkRow(R.drawable.ic_terminal, t("问题反馈"),
+                "github.com/zkfpk6/AILancher-Android/issues",
+                "https://github.com/zkfpk6/AILancher-Android/issues"));
+
+        addSection(t("帮助"));
+        LinearLayout help = card();
+        help.addView(linkRow(R.drawable.ic_info, t("使用说明"),
+                t("配对、连接、服务与远程控制"),
+                "https://github.com/zkfpk6/AILancher-Android/blob/main/README.md"));
+        help.addView(Ui.divider(this));
+        help.addView(linkRow(R.drawable.ic_folder, t("文档索引"),
+                "docs/00_索引.md",
+                "https://github.com/zkfpk6/AILancher-Android/blob/main/docs/00_索引.md"));
+        help.addView(Ui.divider(this));
+        help.addView(Ui.listRow(this, R.drawable.ic_copy, t("复制诊断信息"),
+                t("版本、系统、连接地址，反馈时用"), null, false,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { Ui.copy(SettingsActivity.this, t("诊断信息"), diagnostics()); }
+                }));
+
+        TextView legal = Ui.text(this,
+                t("MIT License · © 2026 zkfpk6") + "\n" + t("本应用只连接你指定的 Windows，不上传任何使用数据。"),
+                11, Ui.FAINT, false);
+        legal.setPadding(Ui.dp(this, 6), Ui.dp(this, 14), Ui.dp(this, 6), 0);
+        content.addView(legal);
+    }
+
+    private LinearLayout infoRow(String label, String value) {
+        LinearLayout r = Ui.row(this);
+        r.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
+        r.addView(Ui.text(this, label, 13, Ui.MUTED, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView v = Ui.text(this, value, 12.5f, Ui.TEXT, false);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        r.addView(v);
+        return r;
+    }
+
+    private LinearLayout linkRow(int icon, String title, String sub, final String url) {
+        return Ui.listRow(this, icon, title, sub, null, true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+                catch (Exception e) { toast(t("无法打开浏览器")); }
+            }
+        });
+    }
+
+    private String versionCode() {
+        try {
+            return String.valueOf(getPackageManager().getPackageInfo(getPackageName(), 0).versionCode);
+        } catch (Exception e) { return "—"; }
+    }
+
+    private String installTime() {
+        try {
+            long at = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+            return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                    .format(new java.util.Date(at));
+        } catch (Exception e) { return "—"; }
+    }
+
+    private String apkSize() {
+        try {
+            android.content.pm.ApplicationInfo ai =
+                    getPackageManager().getApplicationInfo(getPackageName(), 0);
+            long len = new java.io.File(ai.sourceDir).length();
+            return String.format(java.util.Locale.US, "%.1f MB", len / 1048576.0);
+        } catch (Exception e) { return "—"; }
+    }
+
+    private String diagnostics() {
+        String ep = target == null ? "—" : target.url;
+        return "AILancher " + UpdateChecker.currentVersion(this) + " (" + versionCode() + ")\n"
+                + "Android " + android.os.Build.VERSION.RELEASE + " / API " + android.os.Build.VERSION.SDK_INT + "\n"
+                + "Device " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + "\n"
+                + "Endpoint " + ep + "\n"
+                + "Theme " + Prefs.theme(this) + " / accent " + Prefs.accent(this) + " / lang " + Prefs.language(this);
     }
 
     private void openUpdate() {
@@ -576,6 +709,15 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         return sb.length() == 0 ? "—" : sb.toString();
     }
 
+    /** 连接中也要能回显准备连的 IP：优先用本次连接目标，避免显示上一次成功过的旧端点。 */
+    private String currentEndpointLabel() {
+        String ep = client == null ? "" : client.currentEndpoint();
+        if (ep != null && !ep.isEmpty()) return ep;
+        if (target != null && !target.endpoints.isEmpty()) return target.endpoints.get(0).label();
+        ep = host().lastEndpoint;
+        return ep == null || ep.isEmpty() ? "—" : ep;
+    }
+
     private Prefs.Host host() {
         if (target == null) return new Prefs.Host();
         for (Prefs.Host h : Prefs.hosts(this)) {
@@ -606,13 +748,19 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     private void updateHeader() {
         if (topSub == null) return;
         boolean ready = client != null && client.isReady();
+        if (!ready && target == null) {
+            if (topDot != null) topDot.setBackground(Ui.circle(this, Ui.MUTED, 0));
+            topSub.setText(t("未连接"));
+            return;
+        }
         if (topDot != null) topDot.setBackground(Ui.circle(this, ready ? Ui.OK : Ui.WARN, 0));
         if (ready) {
             String ep = client.currentEndpoint();
             if (ep == null || ep.isEmpty()) ep = host().lastEndpoint;
             topSub.setText(t("当前地址") + " " + (ep == null || ep.isEmpty() ? "—" : ep));
         } else {
-            topSub.setText(t("连接中…"));
+            String ep = currentEndpointLabel();
+            topSub.setText(ep.equals("—") ? t("连接中…") : t("连接中…") + " · " + ep);
         }
     }
 

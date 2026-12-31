@@ -40,6 +40,12 @@ final class Theme {
         }
     }
 
+    /** 就地换肤后调用：把当前代数记到该 Activity 名下，避免 onResume 又重建一次。 */
+    static void adopt(android.app.Activity a) {
+        if (a == null) return;
+        SEEN.put(a, generation);
+    }
+
     /** 浅色主题下把状态栏/导航栏图标改成深色，否则白字压在浅底上看不清。 */
     @SuppressWarnings("deprecation")
     static void systemBars(android.app.Activity a) {

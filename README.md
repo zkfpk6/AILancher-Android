@@ -1,6 +1,6 @@
 # AILancher-Android
 
-AILancher 的 Android 客户端：**不在 Windows 前，也能操控 Windows 上的 AILancher**——看服务状态、启停服务、看资源占用，必要时直接进入远程桌面。
+AILancher 的 Android 客户端：**不在 Windows 旁，也能操控 Windows 上的 AILancher**——看服务状态、启停服务、看资源占用，必要时直接进入远程桌面。
 
 配套 Windows：[AILancher](https://github.com/zkfpk6/AILancher)（Rust / GPUI；先装 Windows 并开启远程控制，Android 才有可连的主机） · 文档索引：[docs/00_索引.md](docs/00_索引.md)
 
@@ -10,16 +10,16 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 
 这个 Android 客户端就是 AILancher 的随身控制台：
 
-- **扫码即连**：扫 Windows 远程控制页的二维码，或粘贴一条 `ailauncher://p/...` 短链接；
+- **扫码即连**：扫 Windows 远程控制页的二维码，或粘贴 `ailauncher://p/...` 短链接 / `ailauncher://pair?...` 长链接；
 - **远程看状态、管服务**：五页控制台覆盖概览、服务、资源、远程、设置；
-- **必要时操作桌面**：原生全屏远程画面，支持触控手势、键盘输入与指针模式；
+- **必要时操作桌面**：远程 tab 先给低清只读预览，轻触进入原生全屏画面，支持触控手势、键盘输入与指针模式；
 - **多网络自动选路**：同一台 Windows 可能有 Wi-Fi、EasyTier、Tailscale 多个地址，Android 自动挑延迟最低的。
 
 ## 使用场景举例
 
 - **躺在客厅 / 床上**：打开 App 看 CPU、内存、GPU、服务状态；发现某个服务停了，直接在 Android 上调起并重启，启动后自动跳进日志页看输出。
 - **模型 / 任务跑完**：看显存、3D 占用与共享内存；点「释放内存」清理工作集。
-- **临时需要这台机器**：进入远程桌面，用触控手势点按、拖动、滚动，或切到指针模式像触控板一样移动光标。
+- **临时需要这台机器**：远程 tab 的低清预览先确认画面，再轻触进入全屏，用触控手势点按、拖动、滚动，或切到指针模式像触控板一样移动光标。
 - **离开家里的网络**：先在 Windows 和 Android 上都启动 EasyTier 或 Tailscale，再扫码配对；虚拟网卡地址会自动进入端点列表，按同网段与延迟自动选择。
 - **画面卡顿**：在远程页底部点「画面」，切到固定 720p / 30fps，或交给自适应模式自动升降档。
 - **白天 / 夜里两种观感**：设置 → 外观，跟随系统或手动浅色 / 深色，再挑紫 / 蓝 / 绿 / 橙一套主色；英文界面在语言卡里切。
@@ -37,11 +37,11 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 
 <p align="center">
   <img src="docs/assets/android-services.png" alt="AILancher Android 服务页：查看服务并启停" width="240" />
-  <img src="docs/assets/android-resources.png" alt="AILancher Android 资源页：GPU 3D 与共享内存、磁盘活动时间" width="240" />
+  <img src="docs/assets/android-resources.png" alt="AILancher Android 资源页：CPU / 内存 / 显卡三磁贴，显卡保留显存、3D 与共享内存" width="240" />
 </p>
 
 <p align="center">
-  <sub>左：服务页支持搜索、筛选、启停与检查更新；右：资源页显卡显示 3D 与共享内存占比，磁盘改为活动时间。</sub>
+  <sub>左：服务页支持搜索、筛选、启停与检查更新；右：CPU / 内存 / 显卡三张等宽磁贴，显卡保留显存、3D 与共享内存，进度条圆角完整裁剪。</sub>
 </p>
 
 <p align="center">
@@ -66,7 +66,8 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 ### 1. 配对与多端点自动选择
 
 - 首次启动是整屏配对门：**扫描二维码 / 粘贴配对链接 / 从图片识别**，也可接收其他 App 分享的链接。
-- 配对链接为 AILancher 自有协议：`ailauncher://p/<base64url>`，包体是 `[version][key:16][IPv4×N]`，非明文显示；3 个地址约 54 字符。
+- 配对链接为 AILancher 自有协议：默认 `ailauncher://p/<base64url>`，包体是 `[version][key:16][IPv4×N]`，非明文显示；当地址含域名或自定义端口时回退 `ailauncher://pair?k=<code>&p=<port>&e=<host[:port],...>`。
+- 扫码、粘贴、深链统一校验：必须为 `ailauncher` scheme、非 `open` 主机、`k/c` 为 16 或 32 字节 base64url；非法二维码或链接直接提示，不写入设备列表。
 - 扫码后保存全部端点；每次连接或断线重试：**先筛与 Android 同网段的端点 → 700ms 并行 TCP 探测 → 选择最低延迟**；同网段不可达再试其他端点。
 - 连接成功后，Windows 地址变化会静默同步到 Android 并重写本地记录；同一台机器按访问密钥与 `IP:端口` 识别，不会多出一条重复设备。
 - 设备列表显示主机名（如 ZKF），不显示裸 IP；同一台机器只保留一条记录。
@@ -77,13 +78,13 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 
 - **概览**：主机名、在线状态与当前连接地址，CPU / 内存 / 网络 / GPU 四张指标卡，运行中服务数。
 - **服务**：搜索与筛选，启动 / 停止 / 重启，检查更新与全部更新，进入详情；点「启动」自动跳到日志页。
-- **资源**：CPU / 内存 / 网络汇总，GPU 专用显存、3D、共享内存，磁盘活动时间与容量 / 读写，进程 Top 80 与结束进程。
-- **远程**：进入全屏远程桌面。
+- **资源**：CPU / 内存 / 显卡三张等宽磁贴，显卡保留专用显存、3D、共享内存；下方网络汇总、磁盘活动时间与容量 / 读写、进程 Top 80 与结束进程。
+- **远程**：页面自带低清只读预览（360p / 30fps，不写全局画质设置），轻触预览进入全屏远程桌面；离开页面自动停预览。
 - **设置**：当前连接地址、全部端点 `IP:端口` 与延迟、手动切换、测速、读取 Windows 设置（Token / 镜像站同步，只读回显）、语言（中文 / English）、外观（主题与主色）、关于与自动检查更新。
 
 ### 3. 主题与国际化
 
-- 外观卡：跟随系统 / 浅色 / 深色 × 紫 / 蓝 / 绿 / 橙；切换后所有已打开页面按新主题重建，状态栏与导航栏图标自动明暗。
+- 外观卡：跟随系统 / 浅色 / 深色 × 紫 / 蓝 / 绿 / 橙；切换后就地换肤，不重建页面、不中断连接、不丢滚动位置，状态栏与导航栏图标自动明暗。
 - 语言卡：简体中文 / English，全量文案与单位（分钟 / 小时 / 天）随语言切换。
 
 ### 4. 全屏远程桌面
@@ -100,7 +101,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 在 Windows「远程控制」页也可以直接扫码下载本 App，不用另开浏览器。
 
 ```powershell
-& 'C:\Program Files\platform-tools\adb.exe' install -r ..\build\android\release\AILancher-Mobile-2.3.0.apk
+& 'C:\Program Files\platform-tools\adb.exe' install -r ..\build\android\release\AILancher-Mobile-2.4.0.apk
 # 或手动把 APK 传到 Android 设备安装；首次安装需允许「安装未知来源应用」
 ```
 
@@ -108,7 +109,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 |---|---|
 | 包名 | `chinggu.pcremote` |
 | 应用名 / 图标 | **AILancher**（与 Windows 版一致） |
-| 当前版本 | 2.3.0（versionCode 13） |
+| 当前版本 | 2.4.0（versionCode 14） |
 | minSdk / targetSdk | 26（Android 8.0）/ 34（Android 14） |
 | 实现 | 纯 Java，无 AndroidX / Compose；`org.json` + `zxing-core-3.5.3` |
 
@@ -116,7 +117,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 
 1. Windows 装 [AILancher](https://github.com/zkfpk6/AILancher/releases/latest)，左侧「远程控制」→ 打开「开启远程控制」（默认关闭；打开后才监听端口、抓屏、出码）。
 2. Android 打开 AILancher，点「扫描二维码」，对准 Windows 页面上的二维码；或复制短链接后在配对门粘贴。
-3. 进入设备列表，点主机名进入五页控制台；需要操作桌面时点「打开远程桌面」。
+3. 进入设备列表，点主机名进入五页控制台；需要操作桌面时切到「远程」tab，先看低清预览，轻触预览进入全屏。
 4. 远程页底部点「画面」可按当前网络情况选择自适应或固定分辨率 / 帧率。
 5. 若 Windows 与 Android 不在同一网络，先在两端启动 EasyTier 或 Tailscale，再重新配对或等待地址自动同步。
 
@@ -125,16 +126,16 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 本目录 `E:\AILancher\android-source` 是独立 Git 仓库 `AILancher-Android` 的本地工作区；构建产物和工具链放在同级 `E:\AILancher\build`，不进 Git。
 
 ```powershell
-.\build.ps1            # 默认输出 ..\build\android\release\AILancher-Mobile-2.3.0.apk
+.\build.ps1            # 默认输出 ..\build\android\release\AILancher-Mobile-2.4.0.apk（2.4.0 / 14）
 ```
 
-`build.ps1` 全流程：`aapt2 compile` → `aapt2 link` → `javac` → `jar` → `d8` → 写入 `classes.dex` → `zipalign` → `apksigner sign`（v1+v2+v3）→ `apksigner verify` / `aapt2 dump badging` / 打印 SHA-256。签名口令来自环境变量 `AILANCHER_KS_PASS` / `AILANCHER_KEY_PASS` 或本地未跟踪的 `keystore\signing.properties`，不写入仓库。
+`build.ps1` 全流程：`aapt2 compile` → `aapt2 link` → `javac` → `jar` → `d8` → 写入 `classes.dex` → `zipalign` → `apksigner sign`（v2+v3；minSdk 26 不再需要 v1）→ `apksigner verify` / `aapt2 dump badging` / 打印 SHA-256。签名口令来自环境变量 `AILANCHER_KS_PASS` / `AILANCHER_KEY_PASS` 或本地未跟踪的 `keystore\signing.properties`，不写入仓库。
 
 代码结构见文末文档索引；主要入口：`MainActivity`（配对门 + 设备列表）、`DashboardActivity`（五页控制台）、`RemoteActivity` / `RemoteView`（远程画面与手势）、`RemoteClient` / `ControlClient`（连接循环、端点选择与业务帧）、`StreamSettings`（画面参数）、`Theme` / `I18n`（主题与语言）。
 
 ## 验证与边界
 
-- 已通过 `apksigner verify`（v1/v2/v3）、`zipalign -c -v 4`、`aapt2 dump badging`。
+- 已通过 `apksigner verify`（v2/v3）、`zipalign -c -v 4`、`aapt2 dump badging`。
 - MuMu 模拟器（Android 15，2026-12-31）实测：扫码 / 粘贴短链接配对、设备去重、五页控制台、服务启停 / 日志 / 释放内存、浅色·深色 × 四套主色、中文 / English 切换、启动自动跳日志页、远程页手势与画面参数回显。
 - ⚠️ 未在真实 Android 设备安装验证；真机相机实时扫码、系统输入法可见性、真实双指手势未实测。
 - ⚠️ 自签名发布密钥，未经应用商店审核；更换 keystore 需卸载旧版再安装。
@@ -146,5 +147,5 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 - [配对与设备](docs/02_要件定义/F-01_配对与设备.md)
 - [五页控制台](docs/02_要件定义/F-02_五页控制台.md)
 - [远程画面与控制](docs/02_要件定义/F-03_远程画面与控制.md)
-- [v2.3.0 版本说明](docs/versions/v2.3.0.md) · [更新日志](docs/CHANGELOG.md)
+- [v2.4.0 版本说明](docs/versions/v2.4.0.md) · [更新日志](docs/CHANGELOG.md)
 - [根因与防复发](docs/08_根因与防复发.md)

@@ -8,6 +8,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -423,12 +424,18 @@ final class Ui {
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             float h = getHeight();
+            float r = h / 2f;
+            Path track = new Path();
+            track.addRoundRect(new RectF(0, 0, getWidth(), h), r, r, Path.Direction.CW);
+            canvas.save();
+            canvas.clipPath(track);
             p.setColor(SURFACE_3);
-            canvas.drawRoundRect(new RectF(0, 0, getWidth(), h), h / 2f, h / 2f, p);
+            canvas.drawRect(0, 0, getWidth(), h, p);
             if (pct > 0) {
                 p.setColor(color);
-                canvas.drawRoundRect(new RectF(0, 0, getWidth() * pct / 100f, h), h / 2f, h / 2f, p);
+                canvas.drawRect(0, 0, getWidth() * pct / 100f, h, p);
             }
+            canvas.restore();
         }
     }
 

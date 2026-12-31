@@ -8,6 +8,9 @@ import android.os.Looper;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -77,32 +80,18 @@ final class UpdateChecker {
                 String url = "https://github.com/zkfpk6/AILancher-Android/releases";
                 String error = null;
                 try {
-                    String api = API;
-                    if (Prefs.mirrorEnabled(c)) {
-                        String prefix = firstMirrorPrefix(Prefs.mirrorsJson(c));
-                        if (!prefix.isEmpty()) {
-                            if (!prefix.endsWith("/")) prefix += "/";
-                            api = prefix + API;
+                    String body = null;
+                    String lastError = null;
+                    for (String api : apiCandidates(c)) {
+                        try {
+                            body = fetch(api, c);
+                            break;
+                        } catch (Exception e) {
+                            lastError = e.getMessage() == null ? e.toString() : e.getMessage();
                         }
                     }
-                    HttpURLConnection conn = (HttpURLConnection) new URL(api).openConnection();
-                    conn.setConnectTimeout(8000);
-                    conn.setReadTimeout(10000);
-                    conn.setRequestProperty("Accept", "application/vnd.github+json");
-                    conn.setRequestProperty("User-Agent", "AILancher-Android");
-                    String token = Prefs.githubToken(c);
-                    if (token != null && !token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);
-                    int code = conn.getResponseCode();
-                    InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
-                    StringBuilder sb = new StringBuilder();
-                    if (in != null) {
-                        BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
-                        String line;
-                        while ((line = br.readLine()) != null) sb.append(line);
-                        br.close();
-                    }
-                    if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
-                    JSONObject o = new JSONObject(sb.toString());
+                    if (body == null) throw new IllegalStateException(lastError == null ? "HTTP error" : lastError);
+                    JSONObject o = new JSONObject(body);
                     String tag = o.optString("tag_name", o.optString("name", ""));
                     if (!tag.isEmpty()) version = tag.startsWith("v") || tag.startsWith("V") ? tag.substring(1) : tag;
                     if (o.optString("html_url", "").length() > 0) url = o.optString("html_url");
@@ -144,22 +133,99 @@ final class UpdateChecker {
         t.start();
     }
 
-    private static String firstMirrorPrefix(String mirrorsJson) {
-        if (mirrorsJson == null || mirrorsJson.isEmpty()) return "";
+    /** 查询 Release 用的候选地址：启用的镜像（按顺序）+ 官方 API 兜底。 */
+    static List<String> apiCandidates(Context c) {
+        return candidates(c, API);
+    }
+
+    /** 下载 APK 用的候选地址：启用的镜像 + 官方地址兜底。 */
+    static List<String> downloadCandidates(Context c, String apkUrl) {
+        return candidates(c, apkUrl);
+    }
+
+    /**
+     * 镜像拼装规则与 Windows `mirror::rewrite_url` 一致：prefix 末尾补 `/` 后拼完整原始 URL，
+     * prefix 里含 `{url}` 时按占位符替换。总开关关闭时不改写。
+     */
+    static List<String> candidates(Context c, String original) {
+        List<String> out = new ArrayList<>();
+        if (original == null || original.isEmpty()) return out;
+        if (Prefs.mirrorEnabled(c) && isGithubUrl(original)) {
+            for (String prefix : mirrorPrefixes(Prefs.mirrorsJson(c))) {
+                String u = rewrite(prefix, original);
+                if (u != null && !out.contains(u)) out.add(u);
+            }
+        }
+        if (!out.contains(original)) out.add(original);
+        return out;
+    }
+
+    private static List<String> mirrorPrefixes(String mirrorsJson) {
+        List<String> out = new ArrayList<>();
+        if (mirrorsJson == null || mirrorsJson.isEmpty()) return out;
         try {
             JSONArray arr = new JSONArray(mirrorsJson);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                boolean enabled = o.optBoolean("enabled", true);
-                String p = o.optString("prefix", o.optString("url", ""));
-                if (enabled && !p.isEmpty()) return p;
-            }
-            if (arr.length() > 0) {
-                JSONObject o = arr.optJSONObject(0);
-                if (o != null) return o.optString("prefix", o.optString("url", ""));
+                if (o == null || !o.optBoolean("enabled", true)) continue;
+                String p = o.optString("prefix", o.optString("url", "")).trim();
+                if (!p.isEmpty() && !out.contains(p)) out.add(p);
             }
         } catch (Exception ignored) { }
-        return "";
+        return out;
+    }
+
+    private static String rewrite(String prefix, String original) {
+        String p = prefix == null ? "" : prefix.trim();
+        if (p.isEmpty()) return null;
+        if (p.contains("{url}")) return p.replace("{url}", original);
+        if (!p.endsWith("/")) p += "/";
+        return p + original;
+    }
+
+    /** 与 Windows 一致：github.com / *.github.com / githubusercontent.com 才走镜像。 */
+    static boolean isGithubUrl(String url) {
+        String host = hostOf(url);
+        if (host.isEmpty()) return false;
+        boolean gh = host.equals("github.com") || host.endsWith(".github.com");
+        boolean ghc = host.equals("githubusercontent.com") || host.endsWith(".githubusercontent.com");
+        return gh || ghc;
+    }
+
+    private static String hostOf(String url) {
+        try {
+            String rest = url.split("://", 2)[1];
+            String hostport = rest.split("[/?#]", 2)[0];
+            if (hostport.startsWith("[")) return hostport.substring(1, hostport.indexOf(']')).toLowerCase();
+            return hostport.split(":", 2)[0].toLowerCase();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** 取一次 API 响应；Token 只发给 api.github.com，不发给镜像站。 */
+    private static String fetch(String url, Context c) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(6000);
+        conn.setReadTimeout(10000);
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("Accept", "application/vnd.github+json");
+        conn.setRequestProperty("User-Agent", "AILancher-Android");
+        if ("api.github.com".equals(hostOf(url))) {
+            String token = Prefs.githubToken(c);
+            if (token != null && !token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);
+        }
+        int code = conn.getResponseCode();
+        InputStream in = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
+        StringBuilder sb = new StringBuilder();
+        if (in != null) {
+            BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+        }
+        conn.disconnect();
+        if (code < 200 || code >= 300) throw new IllegalStateException("HTTP " + code);
+        return sb.toString();
     }
 }

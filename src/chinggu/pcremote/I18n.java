@@ -19,6 +19,9 @@ final class I18n {
         put("点一下进入这台设备的控制台", "Tap a device to open its console");
         put("添加设备", "Add device");
         put("台设备", "device(s)");
+        put("刚刚", "just now");
+        put(" 分钟前", " min ago");
+        put(" 小时前", " h ago");
         put("界面语言", "Language");
         put("自动检查更新", "Automatic update check");
         put("检查更新", "Check");
@@ -51,6 +54,7 @@ final class I18n {
         put("自定义模板", "Custom");
         put("正在读取 Windows…", "Reading Windows…");
         put("连接中…", "Connecting…");
+        put("未连接", "Not connected");
         put("已连接", "Connected");
         put("连接已断开", "Disconnected");
         put("画面", "Display");
@@ -64,6 +68,8 @@ final class I18n {
         put("连接", "Connect");
         put("链接无效", "Invalid link");
         put("二维码不是有效的配对链接", "Not a valid pairing link");
+        put("不是 AILancher 配对二维码，请扫 Windows 远程页上的配对码", "Not an AILancher pairing QR code. Scan the code on the Windows Remote page.");
+        put("不是 AILancher 配对链接，请从 Windows 远程页复制", "Not an AILancher pairing link. Copy it from the Windows Remote page.");
         put("地址无效", "Invalid address");
         put("删除这台设备", "Remove device");
         put("当前地址", "Current address");
@@ -123,6 +129,7 @@ final class I18n {
         put("有更新", "Update");
         put("没有服务", "No services");
         put("没有找到匹配的服务", "No matching services");
+        put("没有收到服务列表，请刷新重试", "No service list received. Refresh to retry.");
         put("停止服务", "Stop service");
         put("停止", "Stop");
         put("重启", "Restart");
@@ -351,6 +358,41 @@ final class I18n {
         put("小时", "h");
         put("分", "m");
         put("分钟", "min");
+        put("正在连接远程画面…", "Connecting remote screen…");
+        put("正在重连远程画面…", "Reconnecting remote screen…");
+        put("远程画面不可用", "Remote screen unavailable");
+        put("低清预览", "Low-res preview");
+        put("轻触进入全屏", "Tap for full screen");
+        put("重连预览", "Reconnect preview");
+        put("全屏控制", "Full-screen control");
+        put("预览为低清只读画面，进入全屏后才能操作 Windows", "Preview is a low-res read-only view. Go full screen to control Windows.");
+        put("全屏手势", "Full-screen gestures");
+        put("轻触 = 鼠标左键，双指滑动 = 滚轮", "Tap = left click, two-finger drag = wheel");
+        put("长按后拖动 = 按住左键拖动窗口", "Long-press then drag = drag with left button held");
+        put("切到后台或锁屏时预览会暂停，省流量", "Preview pauses in background or on lock screen to save data");
+        put("延迟", "Latency");
+        put("分辨率", "Resolution");
+        put("版本号", "Version");
+        put("包名", "Package");
+        put("安装时间", "Installed");
+        put("安装包大小", "APK size");
+        put("链接", "Links");
+        put("帮助", "Help");
+        put("Android 控制器 · 连接 Windows 控制本地服务与桌面", "Android controller · controls local services and the desktop on Windows");
+        put("被控端：先装 Windows 并开启远程控制", "Host side: install AILancher on Windows and enable remote control first");
+        put("历史版本与更新说明", "Previous versions and release notes");
+        put("配对、连接、服务与远程控制", "Pairing, connection, services and remote control");
+        put("文档索引", "Documentation index");
+        put("复制诊断信息", "Copy diagnostics");
+        put("版本、系统、连接地址，反馈时用", "Version, system and endpoint for bug reports");
+        put("诊断信息", "Diagnostics");
+        put("使用说明", "Guide");
+        put("问题反馈", "Issues");
+        put("Windows 端 AILancher", "AILancher for Windows");
+        put("Android 仓库", "Android repository");
+        put("发布页", "Releases");
+        put("MIT License · © 2026 zkfpk6", "MIT License · © 2026 zkfpk6");
+        put("本应用只连接你指定的 Windows，不上传任何使用数据。", "The app only connects to the Windows host you specify and uploads no usage data.");
     }
 
     private static boolean en;

@@ -50,7 +50,7 @@ final class Target {
         this.code = code == null ? "" : code;
         this.endpoints = endpoints == null ? new ArrayList<Endpoint>() : endpoints;
         // 设备列表默认显示产品/设备名，不显示 IP；收到 PC 的 status.host 后会更新为电脑名。
-        this.display = "AILancher";
+        this.display = "Windows";
     }
 
     static Target parse(String raw) {
@@ -101,6 +101,26 @@ final class Target {
             return new Target(s, code, eps);
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /**
+     * 只接受 Windows 端生成的配对链接：必须是 ailauncher 协议，且携带可解码的 16/32 字节访问密钥。
+     * 普通网址、缺密钥的链接一律拒绝，避免扫码/粘贴把任意内容当成设备添加。
+     */
+    static boolean isPairing(String raw) {
+        Target t = parse(raw);
+        if (t == null) return false;
+        try {
+            Uri u = Uri.parse(raw.trim());
+            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            if (!"ailauncher".equals(scheme)) return false;
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            if ("open".equals(host)) return false;
+            byte[] key = decodeCode(t.code);
+            return key != null && (key.length == 16 || key.length == 32);
+        } catch (Exception e) {
+            return false;
         }
     }
 

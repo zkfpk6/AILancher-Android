@@ -4,9 +4,9 @@
 #   build\android\build（中间产物）  build\android\release（最终 APK）
 param(
     [string]$Toolchain = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android'),
-    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.3.0.apk'),
-    [string]$VersionName = '2.3.0',
-    [int]$VersionCode = 13,
+    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.4.0.apk'),
+    [string]$VersionName = '2.4.0',
+    [int]$VersionCode = 14,
     [string]$ZxingJar = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android\libs\zxing-core-3.5.3.jar')
 )
 $ErrorActionPreference = 'Stop'
@@ -80,7 +80,7 @@ if (-not (Test-Path $ks)) {
     if ($LASTEXITCODE) { throw 'keytool failed' }
 }
 & "$bt\apksigner.bat" sign --ks $ks --ks-key-alias pcremote --ks-pass "pass:$ksPass" --key-pass "pass:$keyPass" `
-    --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false `
+    --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false `
     --out $Output "$build\aligned.apk"
 if ($LASTEXITCODE) { throw 'apksigner sign failed' }
 

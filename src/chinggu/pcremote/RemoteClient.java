@@ -475,6 +475,21 @@ final class RemoteClient {
         sendStream();
     }
 
+    /** 只用于遥控页的低清预览：在连接前设好本次连接参数，不写入全局画面设置，不影响全屏画质。 */
+    void previewMode(int height, int fps) {
+        settings.adaptive = false;
+        settings.height = StreamSettings.normalizeHeight(height);
+        settings.fps = StreamSettings.normalizeFps(fps);
+    }
+
+    /** 连接后再次下发预览参数（仅用于兼容旧服务端只接受首帧 stream 的情况）。 */
+    void previewStream(int height, int fps) {
+        settings.adaptive = false;
+        settings.height = StreamSettings.normalizeHeight(height);
+        settings.fps = StreamSettings.normalizeFps(fps);
+        sendStream();
+    }
+
     private void sendStream() {
         try {
             JSONObject o = new JSONObject();
