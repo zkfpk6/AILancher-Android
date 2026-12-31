@@ -28,6 +28,9 @@ final class Prefs {
     private static final String KEY_STREAM_FPS = "stream_fps";
     private static final String KEY_STREAM_LADDER = "stream_ladder";
     private static final String KEY_LANGUAGE = "language";
+    private static final String KEY_THEME = "theme_mode";
+    private static final String KEY_ACCENT = "theme_accent";
+    private static final String KEY_UPDATE_PROMPTED = "update_prompted_version";
     private static final String KEY_AUTO_UPDATE = "auto_check_update";
     private static final String KEY_PC_SYNC = "pc_sync_settings";
     private static final String KEY_GITHUB_TOKEN = "github_token";
@@ -54,6 +57,30 @@ final class Prefs {
     static void setLanguage(Context c, String lang) {
         sp(c).edit().putString(KEY_LANGUAGE, "en".equals(lang) ? "en" : "zh").apply();
         I18n.apply(c);
+    }
+
+    /** system / light / dark。 */
+    static String theme(Context c) { return sp(c).getString(KEY_THEME, Theme.SYSTEM); }
+
+    static void setTheme(Context c, String mode) {
+        String v = Theme.LIGHT.equals(mode) ? Theme.LIGHT : Theme.DARK.equals(mode) ? Theme.DARK : Theme.SYSTEM;
+        sp(c).edit().putString(KEY_THEME, v).apply();
+    }
+
+    /** 主色序号：0 紫 / 1 蓝 / 2 绿 / 3 橙。 */
+    static int accent(Context c) {
+        int v = sp(c).getInt(KEY_ACCENT, 0);
+        return v < 0 || v > 3 ? 0 : v;
+    }
+
+    static void setAccent(Context c, int v) {
+        sp(c).edit().putInt(KEY_ACCENT, v < 0 || v > 3 ? 0 : v).apply();
+    }
+
+    /** 已经弹过启动更新提示的版本号（同一版本只弹一次）。 */
+    static String updatePrompted(Context c) { return sp(c).getString(KEY_UPDATE_PROMPTED, ""); }
+    static void setUpdatePrompted(Context c, String version) {
+        sp(c).edit().putString(KEY_UPDATE_PROMPTED, version == null ? "" : version).apply();
     }
 
     static boolean autoCheckUpdate(Context c) { return sp(c).getBoolean(KEY_AUTO_UPDATE, true); }
@@ -153,10 +180,32 @@ final class Prefs {
                         if (!ep.isEmpty()) h.endpoints.add(ep);
                     }
                 }
-                if (!h.url.isEmpty()) out.add(h);
+                if (!h.url.isEmpty() && !hasDuplicate(out, h)) out.add(h);
             }
         } catch (Exception ignored) { }
         return out;
+    }
+
+    /**
+     * 读盘时兜底去重：同一访问密钥，或同一个 IP:port，只保留最近使用的那条。
+     * 早期版本把「扫码配对」和「手填 IP」当成两台设备，会留下同名重复条目。
+     */
+    private static boolean hasDuplicate(List<Host> list, Host h) {
+        Target t = Target.parse(h.url);
+        for (Host o : list) {
+            if (o.url.equals(h.url)) return true;
+            Target p = Target.parse(o.url);
+            if (t != null && p != null && t.code != null && !t.code.isEmpty()
+                    && t.code.equals(p.code)) return true;
+            if (sameEndpoint(p, t)) return true;
+        }
+        return false;
+    }
+
+    private static boolean sameEndpoint(Target a, Target b) {
+        if (a == null || b == null || a.endpoints.isEmpty() || b.endpoints.isEmpty()) return false;
+        Target.Endpoint x = a.endpoints.get(0), y = b.endpoints.get(0);
+        return x.host.equalsIgnoreCase(y.host) && x.port == y.port;
     }
 
     /** 连接成功（或发起连接）时记录/更新一台设备；同一访问密钥视为同一台设备。 */
@@ -191,9 +240,11 @@ final class Prefs {
     /** 链接里的访问密钥 k 是电脑身份；没有 k 的旧链接才退回按完整 URL 识别。 */
     private static boolean sameHost(Host h, Target t) {
         if (h.url.equals(t.url)) return true;
-        if (t.code == null || t.code.isEmpty()) return false;
-        Target old = Target.parse(h.url);
-        return old != null && t.code.equals(old.code);
+        if (t.code != null && !t.code.isEmpty()) {
+            Target old = Target.parse(h.url);
+            if (old != null && t.code.equals(old.code)) return true;
+        }
+        return sameEndpoint(Target.parse(h.url), t);
     }
 
     /** 按 URL 或访问密钥找同一台设备；地址同步重写 Host.url 后旧 URL 仍能命中。 */
@@ -201,10 +252,10 @@ final class Prefs {
         Target t = Target.parse(url);
         for (Host h : list) {
             if (h.url.equals(url)) return h;
-            if (t != null && t.code != null && !t.code.isEmpty()) {
-                Target old = Target.parse(h.url);
-                if (old != null && t.code.equals(old.code)) return h;
-            }
+            Target old = Target.parse(h.url);
+            if (t != null && t.code != null && !t.code.isEmpty()
+                    && old != null && t.code.equals(old.code)) return h;
+            if (sameEndpoint(old, t)) return h;
         }
         return null;
     }

@@ -34,37 +34,45 @@ import android.widget.Toast;
  * 纯原生控件，无 AndroidX 依赖。
  */
 final class Ui {
-    static final int BG = 0xFF101116;
-    static final int SURFACE = 0xFF181920;
-    static final int SURFACE_1 = 0xFF1C1D24;
-    static final int SURFACE_2 = 0xFF24252D;
-    static final int SURFACE_3 = 0xFF2E3039;
-    static final int SURFACE_4 = 0xFF383A44;
-    static final int STROKE = 0xFF35363F;
-    static final int OUTLINE = 0xFF8E909A;
-    static final int OUTLINE_VAR = 0xFF45464F;
-    static final int TEXT = 0xFFE7E1E9;
-    static final int MUTED = 0xFFC6C3CD;
-    static final int FAINT = 0xFF918F99;
-    static final int PRIMARY = 0xFFD0BCFF;
-    static final int ACCENT = PRIMARY;
-    static final int ON_PRIMARY = 0xFF381E72;
-    static final int ON_ACCENT = ON_PRIMARY;
-    static final int PRIMARY_CONTAINER = 0xFF4F378B;
-    static final int ON_PRIMARY_CONTAINER = 0xFFEADDFF;
-    static final int ACCENT_PRESSED = 0xFFBBA4F5;
-    static final int SECONDARY = 0xFFCCC2DC;
-    static final int SECONDARY_CONTAINER = 0xFF4A4458;
-    static final int ON_SECONDARY_CONTAINER = 0xFFE8DEF8;
-    static final int SURFACE_VARIANT = 0xFF49454F;
-    static final int DANGER = 0xFFF2B8B5;
-    static final int ERROR_CONTAINER = 0xFF8C1D18;
-    static final int ON_ERROR_CONTAINER = 0xFFFFDAD6;
-    static final int OK = 0xFF8CD8A3;
-    static final int WARN = 0xFFF2C46D;
-    static final int BLUE = 0xFFA8C7FA;
-    static final int ON_BLUE = 0xFF0A315F;
-    static final int MONO_COLOR = 0xFFD5CBE5;
+    /**
+     * 色板在运行时由 {@link Theme#apply} 赋值（深色/浅色 + 4 套主色）。
+     * 这里给的是深色·紫色默认值，任何界面构造前都必须先调用 I18n.apply(…) / Theme.apply(…)。
+     */
+    static int BG = 0xFF101116;
+    static int SURFACE = 0xFF181920;
+    static int SURFACE_1 = 0xFF1C1D24;
+    static int SURFACE_2 = 0xFF24252D;
+    static int SURFACE_3 = 0xFF2E3039;
+    static int SURFACE_4 = 0xFF383A44;
+    static int STROKE = 0xFF35363F;
+    static int OUTLINE = 0xFF8E909A;
+    static int OUTLINE_VAR = 0xFF45464F;
+    static int TEXT = 0xFFE7E1E9;
+    static int MUTED = 0xFFC6C3CD;
+    static int FAINT = 0xFF918F99;
+    static int PRIMARY = 0xFFD0BCFF;
+    static int ACCENT = PRIMARY;
+    static int ON_PRIMARY = 0xFF381E72;
+    static int ON_ACCENT = ON_PRIMARY;
+    static int PRIMARY_CONTAINER = 0xFF4F378B;
+    static int ON_PRIMARY_CONTAINER = 0xFFEADDFF;
+    static int ACCENT_PRESSED = 0xFFBBA4F5;
+    static int SECONDARY = 0xFFCCC2DC;
+    static int SECONDARY_CONTAINER = 0xFF4A4458;
+    static int ON_SECONDARY_CONTAINER = 0xFFE8DEF8;
+    static int SURFACE_VARIANT = 0xFF49454F;
+    static int DANGER = 0xFFF2B8B5;
+    static int ERROR_CONTAINER = 0xFF8C1D18;
+    static int ON_ERROR_CONTAINER = 0xFFFFDAD6;
+    static int OK = 0xFF8CD8A3;
+    static int WARN = 0xFFF2C46D;
+    static int BLUE = 0xFFA8C7FA;
+    static int ON_BLUE = 0xFF0A315F;
+    static int MONO_COLOR = 0xFFD5CBE5;
+    /** 按压波纹颜色（浅色主题下用深色波纹，否则看不见）。 */
+    static int RIPPLE_TINT = 0x38FFFFFF;
+    /** 当前是否深色主题。 */
+    static boolean dark = true;
 
     static final int BTN_FILLED = 0;
     static final int BTN_TONAL = 1;
@@ -104,7 +112,7 @@ final class Ui {
     }
 
     static Drawable ripple(Drawable content) {
-        return new RippleDrawable(ColorStateList.valueOf(0x38FFFFFF), content, null);
+        return new RippleDrawable(ColorStateList.valueOf(RIPPLE_TINT), content, null);
     }
 
     static void press(View v, Drawable bg) {
@@ -242,7 +250,7 @@ final class Ui {
 
     static View divider(Context c) {
         View v = new View(c);
-        v.setBackgroundColor(0xFF2C2D36);
+        v.setBackgroundColor(STROKE);
         v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(c, 0.7f))));
         return v;
     }

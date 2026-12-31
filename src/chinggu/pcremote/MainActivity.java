@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         I18n.apply(this);
+        Theme.sync(this);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
         root = new FrameLayout(this);
@@ -70,6 +71,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         I18n.apply(this);
+        Theme.sync(this);
         if (Prefs.autoCheckUpdate(this)) {
             UpdateChecker.check(this, false, new UpdateChecker.Callback() {
                 @Override public void onDone(boolean available, String version, String url, String error) { }
@@ -367,7 +369,8 @@ public class MainActivity extends Activity {
         if (h.lastLatency >= 0) sb.append(" · ").append(h.lastLatency).append(" ms");
         if (h.last > 0) sb.append(" · ").append(ago(h.last));
         TextView s = Ui.text(this, sb.toString(), 12, Ui.MUTED, false);
-        s.setSingleLine(true);
+        s.setSingleLine(false);
+        s.setMaxLines(2);
         s.setEllipsize(TextUtils.TruncateAt.END);
         s.setPadding(0, Ui.dp(this, 4), 0, 0);
         mid.addView(s);

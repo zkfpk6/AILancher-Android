@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -46,6 +47,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         I18n.apply(this);
+        Theme.sync(this);
         target = Target.parse(getIntent().getStringExtra(EXTRA_URL));
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
@@ -62,6 +64,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     protected void onResume() {
         super.onResume();
         I18n.apply(this);
+        Theme.sync(this);
         renderAll();
     }
 
@@ -121,7 +124,9 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         addStreamCard();
         addSection(t("语言"));
         addLanguageCard();
-        addSection(t("Windows配置"));
+        addSection(t("外观"));
+        addAppearanceCard();
+        addSection(t("Windows 配置"));
         addSyncCard();
         addSection(t("关于"));
         addAboutCard();
@@ -203,7 +208,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
                     @Override public void onClick(View v) { probeEndpoints(); }
                 }), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
         row.addView(Ui.hspace(this, 8));
-        row.addView(Ui.compact(Ui.button(this, R.drawable.ic_download, t("从 Windows 读取设置"), Ui.BTN_OUTLINED,
+        row.addView(Ui.compact(Ui.button(this, R.drawable.ic_download, t("读取设置"), Ui.BTN_OUTLINED,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { fetchPcSettings(true); }
                 })), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
@@ -294,10 +299,68 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         c.addView(row);
     }
 
+    /** 外观：主题（跟随系统/浅色/深色）+ 主色（紫/蓝/绿/橙），切换后立即重建界面。 */
+    private void addAppearanceCard() {
+        LinearLayout c = card();
+
+        LinearLayout trow = Ui.row(this);
+        trow.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 4));
+        final String cur = Prefs.theme(this);
+        String[] modes = {Theme.SYSTEM, Theme.LIGHT, Theme.DARK};
+        for (int i = 0; i < modes.length; i++) {
+            final String mode = modes[i];
+            TextView chip = Ui.chip(this, Theme.modeLabel(this, mode), mode.equals(cur), new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (mode.equals(Prefs.theme(SettingsActivity.this))) return;
+                    Prefs.setTheme(SettingsActivity.this, mode);
+                    recreate();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 36), 1f);
+            if (i < modes.length - 1) lp.rightMargin = Ui.dp(this, 8);
+            trow.addView(chip, lp);
+        }
+        c.addView(trow);
+        c.addView(Ui.divider(this));
+
+        LinearLayout arow = Ui.row(this);
+        arow.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        boolean dark = Theme.isDark(this);
+        int[] swatches = dark
+                ? new int[]{0xFFD0BCFF, 0xFFA8C7FA, 0xFF9BD5A6, 0xFFF2C46D}
+                : new int[]{0xFF6750A4, 0xFF0B57D0, 0xFF2E6B3E, 0xFF8A5A00};
+        int current = Prefs.accent(this);
+        for (int i = 0; i < swatches.length; i++) {
+            final int idx = i;
+            FrameLayout dot = new FrameLayout(this);
+            dot.setClickable(true);
+            View ring = new View(this);
+            if (i == current) {
+                ring.setBackground(Ui.circle(this, 0x00000000, Ui.PRIMARY));
+                dot.addView(ring, new FrameLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44), Gravity.CENTER));
+            }
+            View fill = new View(this);
+            fill.setBackground(Ui.circle(this, swatches[i], 0));
+            dot.addView(fill, new FrameLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30), Gravity.CENTER));
+            dot.setContentDescription(Theme.ACCENT_ZH[i]);
+            dot.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (idx == Prefs.accent(SettingsActivity.this)) return;
+                    Prefs.setAccent(SettingsActivity.this, idx);
+                    recreate();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1f);
+            dot.setLayoutParams(lp);
+            arow.addView(dot);
+        }
+        c.addView(arow);
+    }
+
     private void addSyncCard() {
         LinearLayout c = card();
         final boolean sync = Prefs.pcSync(this);
-        c.addView(switchRow(t("同步 Windows 配置"), sync ? t("只读，来自Windows") : t("Android 独立设置"), sync,
+        c.addView(switchRow(t("同步 Windows 配置"), sync ? t("只读，来自 Windows") : t("Android 独立设置"), sync,
                 new Ui.OnToggle() {
                     @Override public void onToggle(boolean checked) {
                         Prefs.setPcSync(SettingsActivity.this, checked);
@@ -334,7 +397,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         c.addView(switchRow(t("使用镜像站"), null, Prefs.mirrorEnabled(this), new Ui.OnToggle() {
             @Override public void onToggle(boolean checked) {
                 if (Prefs.pcSync(SettingsActivity.this)) {
-                    toast(t("已同步自Windows"));
+                    toast(t("已同步自 Windows"));
                     renderAll();
                     return;
                 }
@@ -354,7 +417,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         if (!sync) {
             LinearLayout btnRow = Ui.row(this);
             btnRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 10));
-            btnRow.addView(Ui.button(this, R.drawable.ic_download, t("从 Windows 读取设置"), Ui.BTN_TONAL,
+            btnRow.addView(Ui.button(this, R.drawable.ic_download, t("读取设置"), Ui.BTN_TONAL,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) { fetchPcSettings(true); }
                     }), new LinearLayout.LayoutParams(

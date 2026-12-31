@@ -35,6 +35,7 @@ public class HardwareActivity extends Activity implements ControlClient.Listener
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         I18n.apply(this);
+        Theme.sync(this);
         target = Target.parse(getIntent().getStringExtra(EXTRA_URL));
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
@@ -315,7 +316,7 @@ public class HardwareActivity extends Activity implements ControlClient.Listener
 
     private String friendly(String e) {
         if (e == null || e.isEmpty()) return t("未知错误");
-        if (e.startsWith("host-unavailable")) return t("Windows 未启用 Android 控制台");
+        if (e.startsWith("host-unavailable")) return t("Windows 未开启远程控制");
         return e;
     }
 

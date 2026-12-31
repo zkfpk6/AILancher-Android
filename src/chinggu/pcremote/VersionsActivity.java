@@ -55,6 +55,7 @@ public class VersionsActivity extends Activity implements ControlClient.Listener
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         I18n.apply(this);
+        Theme.sync(this);
         target = Target.parse(getIntent().getStringExtra(EXTRA_URL));
         serviceId = getIntent().getStringExtra(EXTRA_ID);
         serviceName = getIntent().getStringExtra(EXTRA_NAME);
@@ -72,6 +73,8 @@ public class VersionsActivity extends Activity implements ControlClient.Listener
     @Override
     protected void onResume() {
         super.onResume();
+        I18n.apply(this);
+        Theme.sync(this);
         ui.removeCallbacks(poller);
         ui.postDelayed(poller, 900);
     }
@@ -401,7 +404,7 @@ public class VersionsActivity extends Activity implements ControlClient.Listener
         if (e == null || e.isEmpty()) return t("未知错误");
         if (e.startsWith("service-not-found")) return t("服务不存在");
         if (e.startsWith("release-not-found")) return t("找不到该版本");
-        if (e.startsWith("host-unavailable")) return t("Windows 未启用 Android 控制台");
+        if (e.startsWith("host-unavailable")) return t("Windows 未开启远程控制");
         return e;
     }
 

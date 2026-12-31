@@ -72,6 +72,7 @@ public class ServiceLogActivity extends Activity implements ControlClient.Listen
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         I18n.apply(this);
+        Theme.sync(this);
         target = Target.parse(getIntent().getStringExtra(EXTRA_URL));
         serviceId = getIntent().getStringExtra(EXTRA_ID);
         serviceName = getIntent().getStringExtra(EXTRA_NAME);
@@ -89,6 +90,8 @@ public class ServiceLogActivity extends Activity implements ControlClient.Listen
     @Override
     protected void onResume() {
         super.onResume();
+        I18n.apply(this);
+        Theme.sync(this);
         ui.removeCallbacks(poller);
         ui.postDelayed(poller, 400);
     }

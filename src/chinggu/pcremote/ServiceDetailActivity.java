@@ -90,6 +90,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         I18n.apply(this);
+        Theme.sync(this);
         target = Target.parse(getIntent().getStringExtra(EXTRA_URL));
         serviceId = getIntent().getStringExtra(EXTRA_ID);
         serviceName = getIntent().getStringExtra(EXTRA_NAME);
@@ -109,6 +110,8 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
     @Override
     protected void onResume() {
         super.onResume();
+        I18n.apply(this);
+        Theme.sync(this);
         ui.removeCallbacks(logPoller);
         ui.postDelayed(logPoller, 1200);
         if (client != null && client.isReady()) loadDetail();
@@ -152,6 +155,9 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         clp.leftMargin = Ui.dp(this, 4);
         bar.addView(col, clp);
+        bar.addView(Ui.iconButton(this, R.drawable.ic_terminal, Ui.MUTED, 44f, new View.OnClickListener() {
+            @Override public void onClick(View v) { openLog(); }
+        }));
         root.addView(bar);
 
         content = new LinearLayout(this);
@@ -256,7 +262,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
         LinearLayout acts = Ui.row(this);
         acts.setPadding(0, Ui.dp(this, 14), 0, 0);
         if (running) {
-            acts.addView(Ui.button(this, R.drawable.ic_stop, t("停止"), Ui.BTN_DANGER, new View.OnClickListener() {
+            acts.addView(Ui.button(this, 0, t("停止"), Ui.BTN_DANGER, new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Ui.confirm(ServiceDetailActivity.this, t("停止服务"), name, t("停止"), new Runnable() {
                         @Override public void run() { doAction("stop"); }
@@ -264,7 +270,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
                 }
             }), weightLp());
             acts.addView(Ui.hspace(this, 7));
-            acts.addView(Ui.button(this, R.drawable.ic_restart, t("重启"), Ui.BTN_TONAL, new View.OnClickListener() {
+            acts.addView(Ui.button(this, 0, t("重启"), Ui.BTN_TONAL, new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Ui.confirm(ServiceDetailActivity.this, t("重启服务"), name, t("重启"), new Runnable() {
                         @Override public void run() { doAction("restart"); }
@@ -272,7 +278,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
                 }
             }), weightLp());
         } else {
-            acts.addView(Ui.button(this, R.drawable.ic_play, t("启动"), Ui.BTN_FILLED, new View.OnClickListener() {
+            acts.addView(Ui.button(this, 0, t("启动"), Ui.BTN_FILLED, new View.OnClickListener() {
                 @Override public void onClick(View v) { doAction("start"); }
             }), weightLp());
         }
@@ -439,12 +445,12 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
                 TextView l = Ui.text(this, label, 12.5f, Ui.TEXT, true);
                 l.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 5));
                 params.addView(l);
-                // Windows 本机路径（path / folder）在Android只读，不能编辑
+                // Windows 本机路径（path / folder）在 Android 只读，不能编辑
                 if ("path".equalsIgnoreCase(kind) || "folder".equalsIgnoreCase(kind)) {
                     TextView ro = Ui.readOnly(this, f.optString("value", f.optString("default", "—")));
                     params.addView(ro, new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                    TextView tip = Ui.text(this, t("Windows 本机路径 · Android只读"), 10.5f, Ui.FAINT, false);
+                    TextView tip = Ui.text(this, t("Windows 本机路径 · Android 只读"), 10.5f, Ui.FAINT, false);
                     tip.setPadding(0, Ui.dp(this, 5), 0, 0);
                     params.addView(tip);
                     continue;
@@ -549,19 +555,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
             content.addView(cfg, lpTop(10));
         }
 
-        // 日志：详情页只放入口，日志本身在独立画面里看
-        LinearLayout logs = Ui.card(this);
-        logs.addView(Ui.listRow(this, R.drawable.ic_terminal, t("服务日志"),
-                t("实时输出 · 独立画面"), "", true, new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        Intent it = new Intent(ServiceDetailActivity.this, ServiceLogActivity.class);
-                        it.putExtra(ServiceLogActivity.EXTRA_URL, getIntent().getStringExtra(EXTRA_URL));
-                        it.putExtra(ServiceLogActivity.EXTRA_ID, serviceId);
-                        it.putExtra(ServiceLogActivity.EXTRA_NAME, TextUtils.isEmpty(serviceName) ? serviceId : serviceName);
-                        startActivity(it);
-                    }
-                }));
-        content.addView(logs, lpTop(10));
+        // 日志入口在标题栏右上角（见 build），详情页不再塞入口卡
 
         // 危险操作：删除服务（二次确认）
         LinearLayout danger = Ui.card(this);
@@ -604,7 +598,8 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
         if (uptime > 0) {
             if (sb.length() > 0) sb.append(" · ");
             long d = uptime / 86400, h = (uptime % 86400) / 3600, m = (uptime % 3600) / 60;
-            sb.append(d > 0 ? d + " 天 " + h + " 小时" : (h > 0 ? h + " 小时 " + m + " 分" : Math.max(1, m) + " 分钟"));
+            sb.append(d > 0 ? d + " " + t("天") + " " + h + " " + t("小时")
+                    : (h > 0 ? h + " " + t("小时") + " " + m + " " + t("分") : Math.max(1, m) + " " + t("分钟")));
         }
         return sb.toString();
     }
@@ -727,9 +722,23 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
         client.service(serviceId, action, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
                 toast(ok ? actionLabel(action) : t("操作失败") + "：" + friendly(error));
-                ui.postDelayed(new Runnable() { @Override public void run() { loadDetail(); } }, 900);
+                if (ok && "start".equals(action)) {
+                    // 启动后直接进日志页，启动过程的输出当场可见
+                    ui.postDelayed(new Runnable() { @Override public void run() { openLog(); } }, 260);
+                } else {
+                    ui.postDelayed(new Runnable() { @Override public void run() { loadDetail(); } }, 900);
+                }
             }
         });
+    }
+
+    /** 打开独立日志画面（右上角终端按钮与「启动」共用）。 */
+    private void openLog() {
+        Intent it = new Intent(this, ServiceLogActivity.class);
+        it.putExtra(ServiceLogActivity.EXTRA_URL, getIntent().getStringExtra(EXTRA_URL));
+        it.putExtra(ServiceLogActivity.EXTRA_ID, serviceId);
+        it.putExtra(ServiceLogActivity.EXTRA_NAME, TextUtils.isEmpty(serviceName) ? serviceId : serviceName);
+        startActivity(it);
     }
 
     private void checkUpdates() {
@@ -805,7 +814,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
     private String friendly(String e) {
         if (e == null || e.isEmpty()) return t("未知错误");
         if (e.startsWith("service-not-found")) return t("服务不存在");
-        if (e.startsWith("host-unavailable")) return t("Windows 未启用 Android 控制台");
+        if (e.startsWith("host-unavailable")) return t("Windows 未开启远程控制");
         return e;
     }
 

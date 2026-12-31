@@ -21,7 +21,7 @@ final class I18n {
         put("台设备", "device(s)");
         put("界面语言", "Language");
         put("自动检查更新", "Automatic update check");
-        put("检查更新", "Check for updates");
+        put("检查更新", "Check");
         put("检查中…", "Checking…");
         put("已是最新版本", "You're on the latest version");
         put("发现新版本", "New version available");
@@ -45,7 +45,7 @@ final class I18n {
         put("立即更新", "Update now");
         put("检查到新版本", "Update available");
         put("参数", "Parameters");
-        put("模板", "Templates");
+        put("模板", "Template");
         put("使用模板", "Use template");
         put("官方模板", "Official");
         put("自定义模板", "Custom");
@@ -90,7 +90,7 @@ final class I18n {
         put("镜像站列表", "Mirrors");
         put("关于", "About");
         put("版本", "Version");
-        put("检查更新", "Check for updates");
+        put("检查更新", "Check");
         put("正在检查更新", "Checking for updates");
         put("正在检查更新…", "Checking for updates…");
         put("正在安装更新…", "Installing update…");
@@ -143,7 +143,7 @@ final class I18n {
         put("当前版本", "Current version");
         put("已是最新", "up to date");
         put("暂无版本信息", "No version info");
-        put("打开网页", "Open web UI");
+        put("打开网页", "Web UI");
         put("已启动", "Started");
         put("已重启", "Restarted");
         put("操作失败", "Failed");
@@ -152,7 +152,7 @@ final class I18n {
         put("系统关键进程，已拒绝", "Protected system process");
         put("该进程受保护", "Protected process");
         put("进程已退出", "Process exited");
-        put("Windows 未启用 Android 控制台", "Android console is not enabled on Windows");
+        put("Windows 未开启远程控制", "Remote control is off on Windows");
         put("配对已失效，请重新配对", "Pairing expired, pair again");
         put("服务信息无效", "Invalid service");
         put("读取详情失败", "Failed to load details");
@@ -301,6 +301,56 @@ final class I18n {
         put("重启服务", "Restart service");
         put("配置 key", "Config key");
         put("停止并移除服务实例", "Stops and removes the service instance");
+
+        // 主题与配色
+        put("外观", "Appearance");
+        put("主题", "Theme");
+        put("配色", "Accent color");
+        put("跟随系统", "Follow system");
+        put("浅色", "Light");
+        put("深色", "Dark");
+        put("紫", "Purple");
+        put("蓝", "Blue");
+        put("绿", "Green");
+        put("橙", "Orange");
+
+        // 补齐历史遗漏（英文界面不再掉回中文）
+        put("不支持的操作", "Unsupported action");
+        put("参数无效", "Invalid parameter");
+        put("服务日志", "Service log");
+        put("实时输出", "Live output");
+        put("实时输出 · 独立画面", "Live output · separate screen");
+        put("更新到最新版本", "Update to the latest version");
+        put("回到底部", "Back to bottom");
+        put("回到底部即可继续自动跟随最新输出", "Go back to the bottom to keep following live output");
+        put("连接断开，重连中…", "Disconnected, reconnecting…");
+        put("配对链接无效", "Invalid pairing link");
+        put("启动中", "Starting");
+        put("停止中", "Stopping");
+        put("异常", "Error");
+        put("清空全部采样历史", "Clear all sampling history");
+        put("行", "lines");
+        put("已断开 · 正在重连", "Disconnected · reconnecting");
+        put("已切换到 ", "Switched to ");
+        put("已暂停跟随", "Follow paused");
+        put("直连", "Direct");
+        put("语言", "Language");
+        put("CPU", "CPU");
+        put("外观已更新", "Appearance updated");
+        put("去更新", "Update");
+        put("稍后", "Later");
+        put("3D", "3D");
+        put("专用", "Dedicated");
+        put("共享内存", "Shared memory");
+        put("活动", "Active");
+        put("活动时间", "Active time");
+        put("核", "cores");
+        put("端口", "Port");
+        put("读取设置", "Read settings");
+        put("天", "d");
+        put("小时", "h");
+        put("分", "m");
+        put("分钟", "min");
     }
 
     private static boolean en;
@@ -311,6 +361,7 @@ final class I18n {
 
     static void apply(Context c) {
         en = "en".equals(Prefs.language(c));
+        Theme.apply(c);
     }
 
     static String lang(Context c) {
