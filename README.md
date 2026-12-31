@@ -1,8 +1,8 @@
 # AILancher-Android
 
-AILancher 的手机端：**不在电脑前，也能操控 Windows 上的 AILancher**——看服务状态、启停服务、看资源占用，必要时直接进入远程桌面。
+AILancher 的 Android：**不在电脑前，也能操控 Windows 上的 AILancher**——看服务状态、启停服务、看资源占用，必要时直接进入远程桌面。
 
-独立仓库：https://github.com/zkfpk6/AILancher-Android · 文档索引：[docs/00_索引.md](docs/00_索引.md)
+配套 Windows：[AILancher](https://github.com/zkfpk6/AILancher)（Windows，Rust / GPUI；先装 Windows 并开启远程控制，Android 才有可连的主机） · 文档索引：[docs/00_索引.md](docs/00_索引.md)
 
 ## 它解决什么问题
 
@@ -10,7 +10,7 @@ AILancher 在电脑上管着一堆本地服务。但人不可能一直坐在电�
 
 这个 Android 客户端就是 AILancher 的随身控制台：
 
-- **扫码即连**：扫电脑端远程控制页的二维码，或粘贴一条 `ailauncher://p/...` 短链接；
+- **扫码即连**：扫 Windows 远程控制页的二维码，或粘贴一条 `ailauncher://p/...` 短链接；
 - **远程看状态、管服务**：五页控制台覆盖概览、服务、资源、远程、设置；
 - **必要时操作桌面**：原生全屏远程画面，支持触控手势、键盘输入与指针模式；
 - **多网络自动选路**：同一台电脑可能有 Wi-Fi、EasyTier、Tailscale 多个地址，手机自动挑延迟最低的。
@@ -40,7 +40,15 @@ AILancher 在电脑上管着一堆本地服务。但人不可能一直坐在电�
 </p>
 
 <p align="center">
-  <sub>左：服务页支持搜索、筛选、启停与日志；右：设置页列出每个 IP:port 的延迟，可手动切换（仅本次会话生效，不持久化）。</sub>
+  <sub>左：服务页支持搜索、筛选与启停；右：设置页列出每个 IP:port 的延迟，可手动切换端点。</sub>
+</p>
+
+<p align="center">
+  <img src="docs/assets/android-service-log.png" alt="AILancher Android 独立服务日志页：实时输出与回到底部" width="240" />
+</p>
+
+<p align="center">
+  <sub>服务日志是独立画面：等宽深色输出区、每秒增量拉取，向上翻自动暂停跟随并给出「回到底部」。</sub>
 </p>
 
 ## 核心功能
@@ -55,24 +63,26 @@ AILancher 在电脑上管着一堆本地服务。但人不可能一直坐在电�
 
 ### 2. 五页手机控制台
 
-通过端到端加密通道复用电脑端 AILancher 的能力：
+通过端到端加密通道复用 Windows AILancher 的能力：
 
 - **概览**：主机名、在线状态、CPU / 内存 / GPU / 网络 / 磁盘 / 服务数，运行中服务，释放内存。
 - **服务**：搜索与筛选服务，启动 / 停止 / 重启，查看日志、只读配置与 Web 页面。
 - **资源**：CPU / 内存 / 网络汇总，进程 Top 80，排序与受保护的结束进程。
 - **远程**：进入全屏远程桌面。
-- **设置**：当前电脑、全部连接端点 `IP:port` 与延迟、手动切换端点（仅本次会话，不持久化）、复制链接、解除配对与安全说明。
+- **设置**：当前电脑、全部连接端点 `IP:port` 与延迟、手动切换端点、复制链接、解除配对与安全说明。
 
 ### 3. 全屏远程桌面
 
 - 远程画面全屏铺满，顶部小把手点开工具条：关闭 / 状态 / 指针 / 适应·铺满·1:1 / 旋转 / 按键；左下角键盘键，底部按键页包含「画面 / 断开 / 收起」。
 - **触控手势**：轻点=左键单击，长按=右键，按住拖动=拖拽，双指上下滑=滚轮，双指捏合=缩放，双指拖动=平移，双击=放大/还原；指针模式为触控板式相对移动。
-- **画面参数由手机侧决定**：底部「画面」打开设置——模式为自适应（默认）或固定；分辨率 360p / 540p / 720p / 1080p（16:9，640×360 至 1920×1080）；帧率 15 / 30 / 45 / 60 fps。自适应按实测帧率与延迟自动升降档，电脑端只执行并回显。
+- **画面参数由手机侧决定**：底部「画面」打开设置——模式为自适应（默认）或固定；分辨率 360p / 540p / 720p / 1080p（16:9，640×360 至 1920×1080）；帧率 15 / 30 / 45 / 60 fps。自适应按实测帧率与延迟自动升降档，Windows 只执行并回显。
 - **端到端加密**：P-256 ECDH + HKDF-SHA256 + AES-256-GCM；仅直连，不内置中继。跨网络请先使用 EasyTier 或 Tailscale 组网。
 
 ## 下载与安装
 
-前往 [AILancher-Android Releases](https://github.com/zkfpk6/AILancher-Android/releases/latest) 下载最新 APK（Windows 的 Release 只发布 Windows zip，不含 APK）。
+前往 [AILancher-Android Releases](https://github.com/zkfpk6/AILancher-Android/releases/latest) 下载最新 APK。这个 APK 只是控制器，被控的电脑需要先装 Windows [AILancher](https://github.com/zkfpk6/AILancher/releases/latest)（Windows 的 Release 只发布 Windows zip，不含 APK）。
+
+在 Windows「远程控制」页也可以直接扫码下载本 App，不用另开浏览器。
 
 ```powershell
 & 'C:\Program Files\Netease\MuMu\nx_main\adb.exe' install -r ..\build\android\release\AILancher-Mobile-2.2.0.apk
@@ -89,7 +99,7 @@ AILancher 在电脑上管着一堆本地服务。但人不可能一直坐在电�
 
 ## 快速开始
 
-1. PC 打开 AILancher → 左侧「远程控制」→ 打开「开启远程控制」（默认关闭；打开后才监听端口、抓屏、出码）。
+1. 电脑装 [AILancher](https://github.com/zkfpk6/AILancher/releases/latest)，打开后左侧「远程控制」→ 打开「开启远程控制」（默认关闭；打开后才监听端口、抓屏、出码）。
 2. 手机打开 AILancher，点「扫描二维码」，对准 PC 页面上的二维码；或复制短链接后在配对门粘贴。
 3. 进入设备列表，点电脑名进入五页控制台；需要操作桌面时点「打开远程桌面」。
 4. 远程页底部点「画面」可按当前网络情况选择自适应或固定分辨率 / 帧率。

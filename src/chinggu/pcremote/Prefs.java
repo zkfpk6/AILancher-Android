@@ -74,7 +74,7 @@ final class Prefs {
     static String pcSettingsCache(Context c) { return sp(c).getString(KEY_PC_SETTINGS_JSON, ""); }
     static long pcSettingsAt(Context c) { return sp(c).getLong(KEY_PC_SETTINGS_AT, 0); }
 
-    /** 缓存从电脑端读取的 token / 镜像站配置，并写入本地常用项便于更新检查使用。 */
+    /** 缓存从Windows读取的 token / 镜像站配置，并写入本地常用项便于更新检查使用。 */
     static void cachePcSettings(Context c, JSONObject data) {
         if (data == null) return;
         sp(c).edit()
@@ -159,7 +159,7 @@ final class Prefs {
         return out;
     }
 
-    /** 连接成功（或发起连接）时记录/更新一台电脑；同一访问密钥视为同一台电脑。 */
+    /** 连接成功（或发起连接）时记录/更新一台设备；同一访问密钥视为同一台设备。 */
     static void remember(Context c, Target t, String name) {
         List<Host> list = hosts(c);
         Host found = null;
@@ -196,7 +196,7 @@ final class Prefs {
         return old != null && t.code.equals(old.code);
     }
 
-    /** 按 URL 或访问密钥找同一台电脑；地址同步重写 Host.url 后旧 URL 仍能命中。 */
+    /** 按 URL 或访问密钥找同一台设备；地址同步重写 Host.url 后旧 URL 仍能命中。 */
     private static Host findHost(List<Host> list, String url) {
         Target t = Target.parse(url);
         for (Host h : list) {

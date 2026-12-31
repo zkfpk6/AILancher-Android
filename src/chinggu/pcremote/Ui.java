@@ -526,7 +526,7 @@ final class Ui {
         }
     }
 
-    /** 只读值块（电脑本机路径等不可编辑信息）。 */
+    /** 只读值块（Windows 本机路径等不可编辑信息）。 */
     static TextView readOnly(Context c, CharSequence value) {
         TextView t = text(c, value, 12.5f, MONO_COLOR, false);
         t.setTypeface(Typeface.MONOSPACE);

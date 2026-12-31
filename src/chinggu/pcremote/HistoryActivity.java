@@ -373,7 +373,7 @@ public class HistoryActivity extends Activity implements ControlClient.Listener 
 
     private String friendly(String e) {
         if (e == null || e.isEmpty()) return t("未知错误");
-        if (e.startsWith("host-unavailable")) return t("电脑端未启用手机控制台");
+        if (e.startsWith("host-unavailable")) return t("Windows 未启用 Android 控制台");
         if (e.startsWith("bad-day")) return t("日期格式无效");
         return e;
     }

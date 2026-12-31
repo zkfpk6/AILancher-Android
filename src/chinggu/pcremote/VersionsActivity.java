@@ -19,7 +19,7 @@ import org.json.JSONObject;
 import java.util.Locale;
 
 /**
- * 版本与更新（手机端）：完整版本列表 + 发布说明 + 选任意版本安装 + 检查更新 + 安装进度。
+ * 版本与更新（Android）：完整版本列表 + 发布说明 + 选任意版本安装 + 检查更新 + 安装进度。
  */
 public class VersionsActivity extends Activity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
@@ -175,7 +175,7 @@ public class VersionsActivity extends Activity implements ControlClient.Listener
     }
 
     private void checkUpdates() {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         client.request("check-updates", null, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
                 toast(ok ? t("正在检查更新") : t("操作失败") + "：" + friendly(error));
@@ -188,7 +188,7 @@ public class VersionsActivity extends Activity implements ControlClient.Listener
     }
 
     private void installTag(final String tag) {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         try {
             JSONObject o = new JSONObject();
             o.put("id2", serviceId);
@@ -401,7 +401,7 @@ public class VersionsActivity extends Activity implements ControlClient.Listener
         if (e == null || e.isEmpty()) return t("未知错误");
         if (e.startsWith("service-not-found")) return t("服务不存在");
         if (e.startsWith("release-not-found")) return t("找不到该版本");
-        if (e.startsWith("host-unavailable")) return t("电脑端未启用手机控制台");
+        if (e.startsWith("host-unavailable")) return t("Windows 未启用 Android 控制台");
         return e;
     }
 

@@ -202,7 +202,7 @@ final class RemoteClient {
             @Override public void run() {
                 try { Thread.sleep(12000); } catch (InterruptedException ignored) { return; }
                 if (!session.isReady() && conn == ws) {
-                    postToast("握手超时：检查电脑端远程控制是否开启、网络是否互通");
+                    postToast("握手超时：检查Windows远程控制是否开启、网络是否互通");
                     conn.close();
                 }
             }
@@ -250,14 +250,14 @@ final class RemoteClient {
             android.util.Log.w("PCRemote", "handshake: " + msg, e);
             if ("pairing-replaced".equals(msg)) {
                 fatal = true;
-                final String f = "配对链接已更换，请用电脑端当前二维码重新配对";
+                final String f = "配对链接已更换，请用Windows当前二维码重新配对";
                 main.post(new Runnable() {
                     @Override public void run() { listener.onFatal(f); }
                 });
                 closeSocket();
             } else if ("auth-failed".equals(msg)) {
                 fatal = true;
-                final String f = "配对链接无效（或已在电脑端重置）";
+                final String f = "配对链接无效（或已在Windows重置）";
                 main.post(new Runnable() {
                     @Override public void run() { listener.onFatal(f); }
                 });

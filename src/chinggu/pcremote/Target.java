@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 一台电脑的连接目标。
+ * 一台设备的连接目标。
  *
  * 正式链接（AILancher 自有短协议，二维码/PC 页面直接展示）：
  *   ailauncher://p/<base64url>
@@ -41,7 +41,7 @@ final class Target {
     }
 
     final String url;          // 当前链接（持久化/展示用；设备身份看 code）
-    final String code;         // 链接内访问密钥，也是手机侧「同一台电脑」的身份键
+    final String code;         // 链接内访问密钥，也是手机侧「同一台设备」的身份键
     final List<Endpoint> endpoints;
     final String display;      // 列表里显示的名字
 

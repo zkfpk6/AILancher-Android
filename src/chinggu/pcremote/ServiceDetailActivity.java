@@ -47,10 +47,6 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
     private String host = "";
     private final Map<String, EditText> fieldViews = new LinkedHashMap<String, EditText>();
     private EditText extraArgsEdit, extraEnvEdit;
-    private TextView logsView;
-    private ScrollView logsScroll;
-    private StringBuilder logText = new StringBuilder();
-    private int logNext = 0;
     private boolean loadingDetail;
     private int installPct = -1;
     private String installMsg = "";
@@ -60,34 +56,6 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
         @Override public void run() {
             if (isFinishing()) return;
             if (client != null && client.isReady()) {
-                client.logs(serviceId, logNext, new ControlClient.Callback() {
-                    @Override public void onResult(boolean ok, JSONObject data, String error) {
-                        if (!ok || data == null) return;
-                        logNext = data.optInt("next", logNext);
-                        JSONArray lines = data.optJSONArray("lines");
-                        if (lines != null && lines.length() > 0) {
-                            for (int i = 0; i < lines.length(); i++) logText.append(lines.optString(i, "")).append('\n');
-                            if (logText.length() > 24000) logText.delete(0, logText.length() - 20000);
-                            if (logsView != null) {
-                                logsView.setText(logText.toString());
-                                if (logsScroll != null) logsScroll.post(new Runnable() {
-                                    @Override public void run() {
-                                        if (logsScroll == null) return;
-                                        View child = logsScroll.getChildAt(0);
-                                        if (child == null) return;
-                                        int pad = logsScroll.getPaddingTop() + logsScroll.getPaddingBottom();
-                                        int max = Math.max(0, child.getHeight() - (logsScroll.getHeight() - pad));
-                                        int cur = logsScroll.getScrollY();
-                                        // 只有本来就在底部附近（或尚未滚动过）才继续跟随最新日志，不抢用户手动回看的位置
-                                        if (cur >= max - Ui.dp(ServiceDetailActivity.this, 40) || (cur == 0)) {
-                                            logsScroll.scrollTo(0, max);
-                                        }
-                                    }
-                                });
-                            }
-                        }
-                    }
-                });
                 JSONObject upd = detail == null ? null : detail.optJSONObject("update");
                 if (upd != null && upd.optBoolean("installing", false)) {
                     try {
@@ -228,8 +196,6 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
         fieldViews.clear();
         extraArgsEdit = null;
         extraEnvEdit = null;
-        logsView = null;
-        logsScroll = null;
 
         if (detail == null) {
             LinearLayout wait = Ui.card(this);
@@ -399,7 +365,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
         }
         content.addView(upd, lpTop(10));
 
-        // 运行信息（电脑本机路径 / 生效命令行：只读，可复制）
+        // 运行信息（Windows 本机路径 / 生效命令行：只读，可复制）
         LinearLayout run = Ui.card(this);
         LinearLayout rh = Ui.row(this);
         rh.addView(Ui.title(this, t("运行信息"), 15.5f, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -473,12 +439,12 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
                 TextView l = Ui.text(this, label, 12.5f, Ui.TEXT, true);
                 l.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 5));
                 params.addView(l);
-                // 电脑本机路径（path / folder）在手机端只读，不能编辑
+                // Windows 本机路径（path / folder）在Android只读，不能编辑
                 if ("path".equalsIgnoreCase(kind) || "folder".equalsIgnoreCase(kind)) {
                     TextView ro = Ui.readOnly(this, f.optString("value", f.optString("default", "—")));
                     params.addView(ro, new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                    TextView tip = Ui.text(this, t("电脑本机路径 · 手机端只读"), 10.5f, Ui.FAINT, false);
+                    TextView tip = Ui.text(this, t("Windows 本机路径 · Android只读"), 10.5f, Ui.FAINT, false);
                     tip.setPadding(0, Ui.dp(this, 5), 0, 0);
                     params.addView(tip);
                     continue;
@@ -583,33 +549,18 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
             content.addView(cfg, lpTop(10));
         }
 
-        // 日志
+        // 日志：详情页只放入口，日志本身在独立画面里看
         LinearLayout logs = Ui.card(this);
-        LinearLayout lh = Ui.row(this);
-        lh.addView(Ui.title(this, t("日志"), 15.5f, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        lh.addView(Ui.textButton(this, t("清空"), new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                logText.setLength(0);
-                if (logsView != null) logsView.setText("");
-            }
-        }));
-        logs.addView(lh);
-        logsScroll = new ScrollView(this);
-        logsScroll.setBackground(Ui.round(this, 0xFF0C0D12, 16, 0, 0));
-        logsScroll.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-        logsView = new TextView(this);
-        logsView.setTextColor(0xFFC9C7D1);
-        logsView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        logsView.setTypeface(Typeface.MONOSPACE);
-        logsView.setLineSpacing(Ui.dp(this, 3), 1f);
-        logsView.setText(logText.length() == 0 ? t("暂无日志") : logText.toString());
-        logsView.setTextIsSelectable(true);
-        logsScroll.addView(logsView, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 230));
-        llp.topMargin = Ui.dp(this, 8);
-        logs.addView(logsScroll, llp);
+        logs.addView(Ui.listRow(this, R.drawable.ic_terminal, t("服务日志"),
+                t("实时输出 · 独立画面"), "", true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Intent it = new Intent(ServiceDetailActivity.this, ServiceLogActivity.class);
+                        it.putExtra(ServiceLogActivity.EXTRA_URL, getIntent().getStringExtra(EXTRA_URL));
+                        it.putExtra(ServiceLogActivity.EXTRA_ID, serviceId);
+                        it.putExtra(ServiceLogActivity.EXTRA_NAME, TextUtils.isEmpty(serviceName) ? serviceId : serviceName);
+                        startActivity(it);
+                    }
+                }));
         content.addView(logs, lpTop(10));
 
         // 危险操作：删除服务（二次确认）
@@ -708,7 +659,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
         Ui.dialog(this, t("删除服务"), t("确定删除") + " " + name + "？" + t("此操作不可恢复，会停止并移除服务实例。"),
                 t("删除"), t("取消"), new Runnable() {
             @Override public void run() {
-                if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+                if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
                 try {
                     JSONObject extra = new JSONObject();
                     extra.put("id2", serviceId);
@@ -760,7 +711,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
             int c = ip.indexOf(':');
             if (c > 0) ip = ip.substring(0, c);
         }
-        if (ip == null || ip.isEmpty()) { toast(t("尚未连接电脑")); return; }
+        if (ip == null || ip.isEmpty()) { toast(t("尚未连接 Windows")); return; }
         Uri w = Uri.parse(detail.optString("web", ""));
         int port = w.getPort() > 0 ? w.getPort() : detail.optInt("port", 0);
         if (port <= 0) { toast(t("端口未就绪")); return; }
@@ -772,7 +723,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
     }
 
     private void doAction(final String action) {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         client.service(serviceId, action, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
                 toast(ok ? actionLabel(action) : t("操作失败") + "：" + friendly(error));
@@ -782,7 +733,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
     }
 
     private void checkUpdates() {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         client.request("check-updates", null, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
                 toast(ok ? t("正在检查更新") : t("操作失败") + "：" + friendly(error));
@@ -792,7 +743,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
     }
 
     private void installUpdate() {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         try {
             installPct = -1;
             installMsg = "";
@@ -809,7 +760,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
     }
 
     private void saveParams() {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         try {
             JSONObject payload = new JSONObject();
             payload.put("id2", serviceId);
@@ -854,7 +805,7 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
     private String friendly(String e) {
         if (e == null || e.isEmpty()) return t("未知错误");
         if (e.startsWith("service-not-found")) return t("服务不存在");
-        if (e.startsWith("host-unavailable")) return t("电脑端未启用手机控制台");
+        if (e.startsWith("host-unavailable")) return t("Windows 未启用 Android 控制台");
         return e;
     }
 

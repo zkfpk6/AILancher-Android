@@ -14,7 +14,7 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
-/** 手机端自动检查更新：查询 AILancher-Android 最新 Release，支持 GitHub Token 与镜像站前缀。 */
+/** Android自动检查更新：查询 AILancher-Android 最新 Release，支持 GitHub Token 与镜像站前缀。 */
 final class UpdateChecker {
     interface Callback {
         void onDone(boolean available, String version, String url, String error);

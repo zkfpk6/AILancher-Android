@@ -186,7 +186,7 @@ final class ControlClient {
             @Override public void run() {
                 try { Thread.sleep(12000); } catch (InterruptedException ignored) { return; }
                 if (!session.isReady() && conn == ws) {
-                    postToast("握手超时：检查电脑端远程控制是否开启、网络是否互通");
+                    postToast("握手超时：检查Windows远程控制是否开启、网络是否互通");
                     conn.close();
                 }
             }
@@ -222,8 +222,8 @@ final class ControlClient {
             }
         } catch (Exception e) {
             String msg = e.getMessage() == null ? "握手失败" : e.getMessage();
-            if ("pairing-replaced".equals(msg)) fatal("配对链接已更换，请用电脑端当前二维码重新配对");
-            else if ("auth-failed".equals(msg)) fatal("配对链接无效（或已在电脑端重置）");
+            if ("pairing-replaced".equals(msg)) fatal("配对链接已更换，请用Windows当前二维码重新配对");
+            else if ("auth-failed".equals(msg)) fatal("配对链接无效（或已在Windows重置）");
             else {
                 postToast(msg);
                 closeSocket();
@@ -329,7 +329,7 @@ final class ControlClient {
 
     void request(String cmd, JSONObject extra, Callback cb, long timeoutMs) {
         if (!ready) {
-            if (cb != null) cb.onResult(false, null, "尚未连接电脑");
+            if (cb != null) cb.onResult(false, null, "尚未连接 Windows");
             return;
         }
         try {

@@ -17,7 +17,7 @@ import org.json.JSONObject;
 
 import java.util.Locale;
 
-/** 硬件信息（手机端）：与电脑端同一份 HwInfo，只读查看 + 复制概要 + 重新采集。 */
+/** 硬件信息（Android）：与Windows同一份 HwInfo，只读查看 + 复制概要 + 重新采集。 */
 public class HardwareActivity extends Activity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
 
@@ -315,7 +315,7 @@ public class HardwareActivity extends Activity implements ControlClient.Listener
 
     private String friendly(String e) {
         if (e == null || e.isEmpty()) return t("未知错误");
-        if (e.startsWith("host-unavailable")) return t("电脑端未启用手机控制台");
+        if (e.startsWith("host-unavailable")) return t("Windows 未启用 Android 控制台");
         return e;
     }
 

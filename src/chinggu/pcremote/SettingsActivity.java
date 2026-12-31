@@ -27,7 +27,7 @@ import org.json.JSONObject;
 import java.util.Collections;
 import java.util.List;
 
-/** 独立全屏设置页（Material 3 列表风格）：连接、画面、语言、电脑端同步、关于与更新。 */
+/** 独立全屏设置页（Material 3 列表风格）：连接、画面、语言、Windows同步、关于与更新。 */
 public class SettingsActivity extends Activity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
 
@@ -121,7 +121,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         addStreamCard();
         addSection(t("语言"));
         addLanguageCard();
-        addSection(t("电脑端配置"));
+        addSection(t("Windows配置"));
         addSyncCard();
         addSection(t("关于"));
         addAboutCard();
@@ -203,7 +203,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
                     @Override public void onClick(View v) { probeEndpoints(); }
                 }), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
         row.addView(Ui.hspace(this, 8));
-        row.addView(Ui.compact(Ui.button(this, R.drawable.ic_download, t("从电脑读取设置"), Ui.BTN_OUTLINED,
+        row.addView(Ui.compact(Ui.button(this, R.drawable.ic_download, t("从 Windows 读取设置"), Ui.BTN_OUTLINED,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { fetchPcSettings(true); }
                 })), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
@@ -297,7 +297,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     private void addSyncCard() {
         LinearLayout c = card();
         final boolean sync = Prefs.pcSync(this);
-        c.addView(switchRow(t("同步电脑端配置"), sync ? t("只读，来自电脑端") : t("手机端独立设置"), sync,
+        c.addView(switchRow(t("同步 Windows 配置"), sync ? t("只读，来自Windows") : t("Android 独立设置"), sync,
                 new Ui.OnToggle() {
                     @Override public void onToggle(boolean checked) {
                         Prefs.setPcSync(SettingsActivity.this, checked);
@@ -334,7 +334,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         c.addView(switchRow(t("使用镜像站"), null, Prefs.mirrorEnabled(this), new Ui.OnToggle() {
             @Override public void onToggle(boolean checked) {
                 if (Prefs.pcSync(SettingsActivity.this)) {
-                    toast(t("已同步自电脑端"));
+                    toast(t("已同步自Windows"));
                     renderAll();
                     return;
                 }
@@ -354,7 +354,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         if (!sync) {
             LinearLayout btnRow = Ui.row(this);
             btnRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 10));
-            btnRow.addView(Ui.button(this, R.drawable.ic_download, t("从电脑读取设置"), Ui.BTN_TONAL,
+            btnRow.addView(Ui.button(this, R.drawable.ic_download, t("从 Windows 读取设置"), Ui.BTN_TONAL,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) { fetchPcSettings(true); }
                     }), new LinearLayout.LayoutParams(
@@ -524,7 +524,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
 
     private void fetchPcSettings(final boolean manual) {
         if (client == null || !client.isReady()) {
-            if (manual) toast(t("尚未连接电脑"));
+            if (manual) toast(t("尚未连接 Windows"));
             return;
         }
         client.request("settings", null, new ControlClient.Callback() {
@@ -564,7 +564,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
             @Override public void run() {
                 if (name != null && !name.isEmpty() && target != null) Prefs.rename(SettingsActivity.this, target.url, name);
                 updateHeader();
-                // 连上电脑即读取并缓存电脑端 token 与镜像站配置
+                // 连上电脑即读取并缓存Windows token 与镜像站配置
                 fetchPcSettings(false);
                 if (!wasReady) {
                     wasReady = true;

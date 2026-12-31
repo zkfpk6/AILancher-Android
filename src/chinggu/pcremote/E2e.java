@@ -24,7 +24,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * 端到端加密（与电脑端 e2e.js 同构，逐字段一致）：
+ * 端到端加密（与Windows e2e.js 同构，逐字段一致）：
  *   P-256 ECDH → HKDF-SHA256(salt = 配对码 UTF-8) → AES-256-GCM
  *   握手：hi(epk,n,bin:1,k) → hi(epk,n,cr) → ok(ci)
  *   数据帧：IV(12B = 4×0x00 ‖ counter BE64) ‖ 密文 ‖ tag(16B)，每方向独立计数器 + 1024 滑动窗口。

@@ -144,7 +144,7 @@ public class MainActivity extends Activity {
         tlp.topMargin = Ui.dp(this, 24);
         col.addView(title, tlp);
 
-        TextView sub = Ui.centered(this, t("扫描电脑端二维码，或粘贴配对链接"), 14, Ui.MUTED, false);
+        TextView sub = Ui.centered(this, t("扫描 Windows 二维码，或粘贴配对链接"), 14, Ui.MUTED, false);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = Ui.dp(this, 8);
@@ -282,7 +282,7 @@ public class MainActivity extends Activity {
         TextView big = Ui.title(this, t("设备"), 31, Ui.TEXT);
         col.addView(big);
         List<Prefs.Host> hosts = Prefs.hosts(this);
-        TextView count = Ui.text(this, hosts.size() + " " + t("台电脑"), 13, Ui.MUTED, false);
+        TextView count = Ui.text(this, hosts.size() + " " + t("台设备"), 13, Ui.MUTED, false);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.topMargin = Ui.dp(this, 6);
@@ -390,7 +390,7 @@ public class MainActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { d.dismiss(); connect(t.url); }
                 }));
-        box.addView(Ui.listRow(this, R.drawable.ic_delete, t("删除这台电脑"), null, null, false,
+        box.addView(Ui.listRow(this, R.drawable.ic_delete, t("删除这台设备"), null, null, false,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         d.dismiss();

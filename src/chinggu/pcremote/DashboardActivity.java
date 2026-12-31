@@ -190,7 +190,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         bar.addView(Ui.iconButton(this, R.drawable.ic_refresh, Ui.MUTED, 42f, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (client != null && client.isReady()) client.snapshot();
-                else toast(t("尚未连接电脑"));
+                else toast(t("尚未连接 Windows"));
             }
         }));
         bar.addView(Ui.iconButton(this, R.drawable.ic_settings, Ui.MUTED, 42f, new View.OnClickListener() {
@@ -385,7 +385,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         state = "ready";
         updateTopBar();
         if (client != null) {
-            // 连上电脑即缓存电脑端 token / 镜像站配置，设置页同步开关开启时直接生效
+            // 连上电脑即缓存Windows token / 镜像站配置，设置页同步开关开启时直接生效
             client.request("settings", null, new ControlClient.Callback() {
                 @Override public void onResult(boolean ok, JSONObject data, String error) {
                     if (ok && data != null) Prefs.cachePcSettings(DashboardActivity.this, data);
@@ -412,7 +412,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     public void onFatal(String message) {
         if (fatalShown) return;
         fatalShown = true;
-        Ui.dialog(this, t("连接失败"), friendly(message), t("更换电脑"), t("关闭"), new Runnable() {
+        Ui.dialog(this, t("连接失败"), friendly(message), t("更换 Windows"), t("关闭"), new Runnable() {
             @Override public void run() { finish(); }
         }).show();
     }
@@ -635,7 +635,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     }
 
     private void checkUpdates() {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         client.request("check-updates", null, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
                 if (!ok) { toast(t("操作失败") + "：" + friendly(error)); return; }
@@ -778,7 +778,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     }
 
     private void installAll() {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         client.request("install-all", null, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
                 if (!ok) { toast(t("操作失败") + "：" + friendly(error)); return; }
@@ -792,7 +792,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     }
 
     private void stopAll() {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         Ui.confirm(this, t("停止全部服务"), t("所有正在运行的服务都会被停止"), t("停止全部"), new Runnable() {
             @Override public void run() {
                 client.request("stop-all", null, new ControlClient.Callback() {
@@ -815,7 +815,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
             LinearLayout wait = Ui.card(this);
             wait.setGravity(Gravity.CENTER);
             wait.setPadding(Ui.dp(this, 18), Ui.dp(this, 38), Ui.dp(this, 18), Ui.dp(this, 38));
-            wait.addView(Ui.text(this, t("正在读取电脑…"), 14, Ui.MUTED, false));
+            wait.addView(Ui.text(this, t("正在读取 Windows…"), 14, Ui.MUTED, false));
             content.addView(wait, lpTop(16));
             return;
         }
@@ -1059,7 +1059,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     }
 
     private void doService(final String id, final String name, final String action) {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         client.service(id, action, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
                 toast(ok ? actionLabel(action) + " " + name : t("操作失败") + "：" + friendly(error));
@@ -1425,7 +1425,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         if (!p.optString("exe", "").isEmpty()) body += "\n" + p.optString("exe", "");
         final android.app.Dialog d = Ui.dialog(this, name, body, t("结束进程"), t("取消"), new Runnable() {
             @Override public void run() {
-                if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+                if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
                 client.kill(pid, new ControlClient.Callback() {
                     @Override public void onResult(boolean ok, JSONObject data, String error) {
                         toast(ok ? t("已结束") + " " + name : t("操作失败") + "：" + friendly(error));
@@ -1440,7 +1440,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     }
 
     private void releaseMemory(final String mode) {
-        if (client == null || !client.isReady()) { toast(t("尚未连接电脑")); return; }
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
         client.releaseMemory(mode, new ControlClient.Callback() {
             @Override public void onResult(boolean ok, JSONObject data, String error) {
                 toast(ok ? t(mode.equals("full") ? "深度释放完成" : "轻度释放完成") : t("操作失败") + "：" + friendly(error));
@@ -1518,9 +1518,9 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         if (e.startsWith("protected-process")) return t("系统关键进程，已拒绝");
         if (e.startsWith("protected-pid")) return t("该进程受保护");
         if (e.startsWith("process-not-found")) return t("进程已退出");
-        if (e.startsWith("host-unavailable")) return t("电脑端未启用手机控制台");
+        if (e.startsWith("host-unavailable")) return t("Windows 未启用 Android 控制台");
         if (e.contains("pairing-replaced") || e.contains("auth-failed") || e.contains("配对链接")) return t("配对已失效，请重新配对");
-        if (e.contains("尚未连接")) return t("尚未连接电脑");
+        if (e.contains("尚未连接")) return t("尚未连接 Windows");
         return e;
     }
 

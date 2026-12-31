@@ -1,12 +1,12 @@
-﻿# AILancher 安卓客户端构建脚本（无需 Android Studio / Gradle）
+# AILancher 安卓客户端构建脚本（无需 Android Studio / Gradle）
 # 源码在 android-source，工具链与产物统一放在同级 build：
 #   build\toolchain\android（JDK 17 / build-tools 34.0.0 / platform android-34 / zxing）
 #   build\android\build（中间产物）  build\android\release（最终 APK）
 param(
     [string]$Toolchain = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android'),
-    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.2.0.apk'),
-    [string]$VersionName = '2.2.0',
-    [int]$VersionCode = 11,
+    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.2.1.apk'),
+    [string]$VersionName = '2.2.1',
+    [int]$VersionCode = 12,
     [string]$ZxingJar = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android\libs\zxing-core-3.5.3.jar')
 )
 $ErrorActionPreference = 'Stop'
