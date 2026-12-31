@@ -72,11 +72,7 @@ public class MainActivity extends Activity {
         super.onResume();
         I18n.apply(this);
         Theme.sync(this);
-        if (Prefs.autoCheckUpdate(this)) {
-            UpdateChecker.check(this, false, new UpdateChecker.Callback() {
-                @Override public void onDone(boolean available, String version, String url, String error) { }
-            });
-        }
+        UpdatePrompt.maybe(this);
         if (gate && !addingDevice && !Prefs.hosts(this).isEmpty()) showDevices();
         else if (!gate) showDevices();
     }

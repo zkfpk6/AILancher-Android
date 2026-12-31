@@ -99,36 +99,6 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         client = new ControlClient(this, target, this);
         client.start();
         renderTab();
-        maybePromptUpdate();
-    }
-
-    /**
-     * 启动时静默检查应用更新；发现新版本且该版本尚未提示过才弹窗。
-     * 同一版本只弹一次（弹前先落盘），避免每次启动重复骚扰。
-     */
-    private void maybePromptUpdate() {
-        if (!Prefs.autoCheckUpdate(this)) return;
-        UpdateChecker.check(this, false, new UpdateChecker.Callback() {
-            @Override public void onDone(boolean available, final String version, final String url, String error) {
-                if (isFinishing() || !available || version == null || version.isEmpty()) return;
-                if (UpdateChecker.compare(version, UpdateChecker.currentVersion(DashboardActivity.this)) <= 0) return;
-                if (version.equals(Prefs.updatePrompted(DashboardActivity.this))) return;
-                Prefs.setUpdatePrompted(DashboardActivity.this, version);
-                Ui.dialog(DashboardActivity.this,
-                        t("发现新版本") + " " + version,
-                        t("当前版本") + " " + UpdateChecker.currentVersion(DashboardActivity.this),
-                        t("去更新"), t("稍后"),
-                        new Runnable() {
-                            @Override public void run() {
-                                try {
-                                    String u = url == null || url.isEmpty()
-                                            ? "https://github.com/zkfpk6/AILancher-Android/releases" : url;
-                                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u)));
-                                } catch (Exception e) { toast(t("无法打开浏览器")); }
-                            }
-                        }).show();
-            }
-        });
     }
 
     @Override
