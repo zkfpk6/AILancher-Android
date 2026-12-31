@@ -51,10 +51,14 @@ final class RemoteClient {
     private long frames;
     private long statStart = System.currentTimeMillis();
     private final StreamSettings settings;
+    private boolean preview;
+    private int previewHeight = 360;
+    private int previewFps = 30;
     private int adaptDown;
     private int adaptUp;
     private long adaptCoolUntil;
     private String hostName = "";
+    private volatile String activeEndpoint = "";
 
     RemoteClient(Context ctx, Target target, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -67,6 +71,7 @@ final class RemoteClient {
     StreamSettings streamSettings() { return settings; }
     int rtt() { return rtt; }
     boolean isReady() { return ready; }
+    String currentEndpoint() { return activeEndpoint; }
 
     /** 远程页内手动选端点：断开当前画面连接并按指定地址重连；不写 Prefs。 */
     void switchEndpoint(String endpoint) {
@@ -136,6 +141,7 @@ final class RemoteClient {
                 break;
             }
             postConnecting("自动选择端点：" + pick.stateLabel());
+            activeEndpoint = pick.endpoint.label();
             Ws conn = null;
             boolean hadReady = false;
             try {
@@ -464,6 +470,7 @@ final class RemoteClient {
 
     /** 手机侧修改画面参数（自适应 / 固定分辨率 / 帧率）：立即保存并下发给电脑。 */
     void setStream(boolean adaptive, int height, int fps) {
+        preview = false;
         settings.adaptive = adaptive;
         settings.height = StreamSettings.normalizeHeight(height);
         settings.fps = StreamSettings.normalizeFps(fps);
@@ -475,18 +482,23 @@ final class RemoteClient {
         sendStream();
     }
 
-    /** 只用于遥控页的低清预览：在连接前设好本次连接参数，不写入全局画面设置，不影响全屏画质。 */
+    /** 只用于遥控页的低清预览：固定 360p / 30fps，不写入全局画面设置，不影响全屏画质。 */
     void previewMode(int height, int fps) {
+        preview = true;
+        previewHeight = 360;
+        previewFps = 30;
         settings.adaptive = false;
-        settings.height = StreamSettings.normalizeHeight(height);
-        settings.fps = StreamSettings.normalizeFps(fps);
+        settings.height = 360;
+        settings.fps = 30;
+        if (ready) sendStream();
     }
 
     /** 连接后再次下发预览参数（仅用于兼容旧服务端只接受首帧 stream 的情况）。 */
     void previewStream(int height, int fps) {
+        preview = true;
         settings.adaptive = false;
-        settings.height = StreamSettings.normalizeHeight(height);
-        settings.fps = StreamSettings.normalizeFps(fps);
+        settings.height = 360;
+        settings.fps = 30;
         sendStream();
     }
 
@@ -494,9 +506,11 @@ final class RemoteClient {
         try {
             JSONObject o = new JSONObject();
             o.put("t", "stream");
-            o.put("adaptive", settings.adaptive);
-            o.put("height", settings.height);
-            o.put("fps", settings.fps);
+            o.put("adaptive", preview ? false : settings.adaptive);
+            o.put("height", preview ? previewHeight : settings.height);
+            o.put("fps", preview ? previewFps : settings.fps);
+            o.put("preview", preview);
+            android.util.Log.d("PCRemote", "stream preview=" + preview + " h=" + (preview ? previewHeight : settings.height) + " fps=" + (preview ? previewFps : settings.fps));
             sendJson(o);
         } catch (Exception ignored) { }
     }

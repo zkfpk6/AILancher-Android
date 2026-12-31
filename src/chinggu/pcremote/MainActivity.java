@@ -33,7 +33,7 @@ import java.util.List;
 import java.util.Locale;
 
 /** 入口：Material 3 设备列表与配对流程。 */
-public class MainActivity extends Activity {
+public class MainActivity extends BaseActivity {
     private static final String TAG = "PCRemote";
     private static final int REQ_SCAN = 31;
 

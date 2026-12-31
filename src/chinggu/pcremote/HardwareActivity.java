@@ -18,7 +18,7 @@ import org.json.JSONObject;
 import java.util.Locale;
 
 /** 硬件信息（Android）：与Windows同一份 HwInfo，只读查看 + 复制概要 + 重新采集。 */
-public class HardwareActivity extends Activity implements ControlClient.Listener {
+public class HardwareActivity extends BaseActivity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
 
     private Target target;

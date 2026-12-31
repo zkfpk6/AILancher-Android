@@ -30,7 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /** 服务详情（Material 3）：启停/重启、更新、参数、配置文件、日志。 */
-public class ServiceDetailActivity extends Activity implements ControlClient.Listener {
+public class ServiceDetailActivity extends BaseActivity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_ID = "service_id";
     public static final String EXTRA_NAME = "service_name";
@@ -266,14 +266,6 @@ public class ServiceDetailActivity extends Activity implements ControlClient.Lis
                 @Override public void onClick(View v) {
                     Ui.confirm(ServiceDetailActivity.this, t("停止服务"), name, t("停止"), new Runnable() {
                         @Override public void run() { doAction("stop"); }
-                    });
-                }
-            }), weightLp());
-            acts.addView(Ui.hspace(this, 7));
-            acts.addView(Ui.button(this, 0, t("重启"), Ui.BTN_TONAL, new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    Ui.confirm(ServiceDetailActivity.this, t("重启服务"), name, t("重启"), new Runnable() {
-                        @Override public void run() { doAction("restart"); }
                     });
                 }
             }), weightLp());

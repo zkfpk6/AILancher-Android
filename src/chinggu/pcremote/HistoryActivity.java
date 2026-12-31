@@ -27,7 +27,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /** 采样历史：按天浏览 → 采样列表 → 单条详情（服务/进程明细）；清空当天 / 全部。 */
-public class HistoryActivity extends Activity implements ControlClient.Listener {
+public class HistoryActivity extends BaseActivity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
 
     private Target target;

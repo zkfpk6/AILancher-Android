@@ -23,7 +23,7 @@ import org.json.JSONObject;
  * 配置文件内容编辑（Android）：
  * 路径指向电脑本机 → 只读展示；文件内容可编辑，保存时由Windows校验并自动备份 `.bak.json`。
  */
-public class ConfigEditActivity extends Activity implements ControlClient.Listener {
+public class ConfigEditActivity extends BaseActivity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_ID = "service_id";
     public static final String EXTRA_KEY = "config_key";

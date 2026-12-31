@@ -21,7 +21,7 @@ import java.util.Locale;
 /**
  * 版本与更新（Android）：完整版本列表 + 发布说明 + 选任意版本安装 + 检查更新 + 安装进度。
  */
-public class VersionsActivity extends Activity implements ControlClient.Listener {
+public class VersionsActivity extends BaseActivity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_ID = "service_id";
     public static final String EXTRA_NAME = "service_name";

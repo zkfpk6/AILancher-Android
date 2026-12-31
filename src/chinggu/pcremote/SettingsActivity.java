@@ -2,6 +2,10 @@ package chinggu.pcremote;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -17,6 +21,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -29,7 +34,7 @@ import java.util.Collections;
 import java.util.List;
 
 /** 独立全屏设置页（Material 3 列表风格）：连接、画面、语言、Windows同步、关于与更新。 */
-public class SettingsActivity extends Activity implements ControlClient.Listener {
+public class SettingsActivity extends BaseActivity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
 
     private Target target;
@@ -39,10 +44,17 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     private TextView topSub;
     private View topDot;
     private boolean probing;
+    private boolean autoProbed;
     private boolean wasReady;
     private int restoreScrollY = -1;
     private static int pendingScrollY = -1;
     private List<EndpointSelector.Pick> picks = Collections.emptyList();
+    private JSONObject appUpdate;
+    private TextView wuStatus, wuMeta, wuProgress;
+    private Ui.Meter wuMeter;
+    private LinearLayout wuButtonSlot;
+    private boolean appUpdatePolling;
+    private long appUpdatePollStarted;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
@@ -55,6 +67,7 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         target = Target.parse(getIntent().getStringExtra(EXTRA_URL));
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
+        getWindow().setBackgroundDrawable(new ColorDrawable(Ui.BG));
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         buildShell();
         boolean restoring = restoreScrollY >= 0;
@@ -69,16 +82,52 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     /** 主题/主色切换：不重建 Activity、不断开连接，只按新色板重画当前页并做淡入过渡。 */
     private void applyAppearance(final Runnable change) {
         final int y = scroll == null ? 0 : scroll.getScrollY();
+        View contentRoot = getWindow().getDecorView().findViewById(android.R.id.content);
+        Bitmap before = captureView(contentRoot);
         change.run();
         Theme.apply(this);
         Theme.adopt(this);
         restoreScrollY = y;
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
+        // 只改 root 背景不够：淡入时 decor 的 alpha=0 会先露出 Window 默认黑底。
+        getWindow().setBackgroundDrawable(new ColorDrawable(Ui.BG));
         Theme.systemBars(this);
         buildShell();
         renderAll();
-        fadeIn();
+        crossFade(contentRoot, before);
+    }
+
+    /** 旧页截图盖在新页上淡出：新页先完整画好，过渡期间任何一帧都不会露出窗口底色。 */
+    private void crossFade(View contentRoot, Bitmap before) {
+        if (before == null || !(contentRoot instanceof ViewGroup)) {
+            if (before != null) before.recycle();
+            return;
+        }
+        ImageView overlay = new ImageView(this);
+        overlay.setImageBitmap(before);
+        overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+        ((ViewGroup) contentRoot).addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        overlay.animate().alpha(0f).setDuration(180).withEndAction(new Runnable() {
+            @Override public void run() {
+                ViewGroup parent = (ViewGroup) overlay.getParent();
+                if (parent != null) parent.removeView(overlay);
+                overlay.setImageDrawable(null);
+                before.recycle();
+            }
+        }).start();
+    }
+
+    private Bitmap captureView(View v) {
+        if (v == null || v.getWidth() <= 0 || v.getHeight() <= 0) return null;
+        try {
+            Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+            v.draw(new Canvas(b));
+            return b;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private void fadeIn() {
@@ -154,8 +203,10 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         addLanguageCard();
         addSection(t("外观"));
         addAppearanceCard();
-        addSection(t("Windows 配置"));
+        addSection(t("更新配置"));
         addSyncCard();
+        addSection(t("Windows 本体"));
+        addWindowsUpdateCard();
         addSection(t("关于"));
         addAboutCard();
         updateHeader();
@@ -188,43 +239,69 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
             c.addView(plainRow(t("没有有效的配对链接"), null, null));
             return;
         }
-        String ep = currentEndpointLabel();
-        LinearLayout cur = new LinearLayout(this);
-        cur.setOrientation(LinearLayout.VERTICAL);
-        cur.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-        cur.addView(Ui.text(this, t("当前地址"), 11.5f, Ui.MUTED, false));
-        TextView epv = Ui.text(this, ep, 17, Ui.TEXT, true);
-        epv.setTypeface(android.graphics.Typeface.MONOSPACE);
-        epv.setPadding(0, Ui.dp(this, 5), 0, 0);
-        cur.addView(epv);
-        long lat = client == null ? -1 : client.endpointLatency();
-        String st = (client != null && client.isReady()) ? t("已连接") : t("连接中…");
-        String sub = st + (lat >= 0 ? " · " + lat + " ms" : "");
-        TextView sv = Ui.text(this, sub, 12, (client != null && client.isReady()) ? Ui.OK : Ui.MUTED, false);
-        sv.setPadding(0, Ui.dp(this, 4), 0, 0);
-        cur.addView(sv);
-        c.addView(cur);
+
+        // 连接状态：不再重复显示「当前地址」大字，当前端点由下面列表的选中态表达。
+        LinearLayout status = Ui.row(this);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        View sdot = new View(this);
+        boolean ready = client != null && client.isReady();
+        sdot.setBackground(Ui.circle(this, ready ? Ui.OK : Ui.WARN, 0));
+        LinearLayout.LayoutParams sdlp = new LinearLayout.LayoutParams(Ui.dp(this, 8), Ui.dp(this, 8));
+        sdlp.rightMargin = Ui.dp(this, 9);
+        status.addView(sdot, sdlp);
+        TextView sv = Ui.text(this, ready ? t("已连接") : t("连接中…"), 13, ready ? Ui.OK : Ui.MUTED, true);
+        status.addView(sv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        int rtt = client == null ? -1 : client.rtt();
+        if (ready && rtt > 0) {
+            TextView lat = Ui.text(this, rtt + " ms", 12, latencyColor(rtt), true);
+            status.addView(lat);
+        }
+        c.addView(status);
         c.addView(Ui.divider(this));
 
-        List<Target.Endpoint> list = target.endpoints;
-        if (!picks.isEmpty()) {
-            for (final EndpointSelector.Pick p : picks) {
-                boolean on = p.endpoint.label().equals(ep);
-                c.addView(Ui.listRow(this, 0, p.endpoint.label(), p.stateLabel(), on ? t("当前") : t("切换"),
-                        false, on ? null : new View.OnClickListener() {
-                            @Override public void onClick(View v) { manualSwitch(p.endpoint.label()); }
-                        }));
+        String manual = EndpointSelector.manualOverride();
+        String active = client == null ? "" : client.currentEndpoint();
+        if (active == null || active.isEmpty()) active = EndpointSelector.currentEndpoint();
+        if (active == null || active.isEmpty()) active = host().lastEndpoint;
+        boolean autoSelected = manual == null || manual.isEmpty();
+
+        // 自动选择行显示当前实际使用端点的探测延迟，避免与列表里同一地址的数字不一致。
+        long autoLatency = -1;
+        for (EndpointSelector.Pick p : picks) {
+            if (p.endpoint.label().equals(active)) {
+                autoLatency = p.latencyMs;
+                break;
             }
-        } else {
-            for (final Target.Endpoint e : list) {
-                boolean on = e.label().equals(ep);
-                c.addView(Ui.listRow(this, 0, e.label(), t("直连地址"), on ? t("当前") : t("切换"),
-                        false, on ? null : new View.OnClickListener() {
+        }
+        if (autoLatency < 0 && ready) autoLatency = rtt;
+        c.addView(endpointRow(t("自动选择"), t("按同网段和延迟自动选最优"), autoSelected,
+                autoSelected ? autoLatency : -1, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { autoSwitch(); }
+                }));
+
+        if (picks.isEmpty()) {
+            for (final Target.Endpoint e : target.endpoints) {
+                boolean selected = !autoSelected && e.label().equals(manual);
+                boolean inUse = e.label().equals(active);
+                c.addView(endpointRow(e.label(), inUse ? t("使用中") : t("直连地址"),
+                        selected, -1, false, new View.OnClickListener() {
                             @Override public void onClick(View v) { manualSwitch(e.label()); }
                         }));
             }
+        } else {
+            for (final EndpointSelector.Pick p : picks) {
+                boolean selected = !autoSelected && p.endpoint.label().equals(manual);
+                String sub = p.latencyMs < 0 ? t("未探测到")
+                        : (p.sameSubnet ? t("同网段") : t("直连"));
+                if (p.endpoint.label().equals(active)) sub = t("使用中") + (p.latencyMs >= 0 ? " · " + sub : "");
+                c.addView(endpointRow(p.endpoint.label(), sub, selected, p.latencyMs, false,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) { manualSwitch(p.endpoint.label()); }
+                        }));
+            }
         }
-        if (list.isEmpty() && picks.isEmpty()) {
+        if (target.endpoints.isEmpty()) {
             c.addView(plainRow(t("链接里没有可用地址"), null, null));
         }
         c.addView(Ui.divider(this));
@@ -240,6 +317,69 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
                     @Override public void onClick(View v) { fetchPcSettings(true); }
                 })), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
         c.addView(row);
+
+        // 首次进入设置页自动探一次，列表里先有延迟；用户点「测速」仍可重测。
+        if (picks.isEmpty() && !probing && !autoProbed && !target.endpoints.isEmpty()) {
+            autoProbed = true;
+            ui.postDelayed(new Runnable() {
+                @Override public void run() { probeEndpoints(); }
+            }, 260);
+        }
+    }
+
+    /** 端点行：左圆点（延迟分级着色）+ IP，右侧延迟数值与选中勾。 */
+    private LinearLayout endpointRow(String title, String sub, boolean selected, long latency, boolean auto,
+                                     View.OnClickListener click) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
+        row.setMinimumHeight(Ui.dp(this, 54));
+        View dot = new View(this);
+        dot.setBackground(Ui.circle(this, latencyColor(latency), 0));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(this, 9), Ui.dp(this, 9));
+        dlp.rightMargin = Ui.dp(this, 10);
+        row.addView(dot, dlp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView tv = Ui.text(this, title, auto ? 13.5f : 13, Ui.TEXT, true);
+        if (!auto) tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(tv);
+        TextView sv = Ui.text(this, sub, 10.5f, Ui.MUTED, false);
+        sv.setSingleLine(true);
+        sv.setPadding(0, Ui.dp(this, 3), 0, 0);
+        col.addView(sv);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView lat = Ui.text(this, latency >= 0 ? latency + " ms" : (auto ? t("自动") : "—"),
+                12, latencyColor(latency), true);
+        row.addView(lat);
+        if (selected) {
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18));
+            ilp.leftMargin = Ui.dp(this, 8);
+            row.addView(Ui.icon(this, R.drawable.ic_check, 18, Ui.PRIMARY), ilp);
+        }
+        Ui.press(row, Ui.round(this, Color.TRANSPARENT, 16, selected ? Ui.PRIMARY : 0, selected ? 1.4f : 0));
+        row.setOnClickListener(click);
+        return row;
+    }
+
+    private int latencyColor(long latency) {
+        if (latency < 0) return Ui.FAINT;
+        if (latency <= 40) return Ui.OK;
+        if (latency <= 100) return Ui.WARN;
+        return Ui.DANGER;
+    }
+
+    private void autoSwitch() {
+        EndpointSelector.clearManual();
+        if (client != null) client.switchEndpoint("");
+        toast(t("已切换为自动选择"));
+        ui.postDelayed(new Runnable() {
+            @Override public void run() { renderAll(); }
+        }, 1200);
     }
 
     private void addStreamCard() {
@@ -389,6 +529,9 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     private void addSyncCard() {
         LinearLayout c = card();
         final boolean sync = Prefs.pcSync(this);
+        TextView note = Ui.text(this, t("仅用于检查 Android 新版本，不影响配对与远程连接"), 11.5f, Ui.MUTED, false);
+        note.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), 0);
+        c.addView(note);
         c.addView(switchRow(t("同步 Windows 配置"), sync ? t("只读，来自 Windows") : t("Android 独立设置"), sync,
                 new Ui.OnToggle() {
                     @Override public void onToggle(boolean checked) {
@@ -455,6 +598,187 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         }
     }
 
+    /** Windows 本体更新：检查、下载、安装、重启全过程都在 Windows 侧完成，Android 只发起与观察。 */
+    private void addWindowsUpdateCard() {
+        LinearLayout c = card();
+        LinearLayout head = Ui.row(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 8));
+        head.addView(Ui.icon(this, R.drawable.ic_cloud, 21, Ui.PRIMARY),
+                new LinearLayout.LayoutParams(Ui.dp(this, 29), Ui.dp(this, 29)));
+        LinearLayout hc = new LinearLayout(this);
+        hc.setOrientation(LinearLayout.VERTICAL);
+        hc.addView(Ui.title(this, t("Windows 本体"), 15.5f, Ui.TEXT));
+        TextView hs = Ui.text(this, t("与 Windows「关于」共用同一更新源"), 11, Ui.MUTED, false);
+        hs.setPadding(0, Ui.dp(this, 3), 0, 0);
+        hc.addView(hs);
+        head.addView(hc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        c.addView(head);
+
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(Ui.dp(this, 14), Ui.dp(this, 2), Ui.dp(this, 14), Ui.dp(this, 12));
+        wuStatus = Ui.text(this, "", 13, Ui.MUTED, true);
+        body.addView(wuStatus);
+        wuMeta = Ui.text(this, "", 11, Ui.FAINT, false);
+        wuMeta.setPadding(0, Ui.dp(this, 5), 0, 0);
+        body.addView(wuMeta);
+        wuMeter = new Ui.Meter(this);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 8));
+        mlp.topMargin = Ui.dp(this, 10);
+        body.addView(wuMeter, mlp);
+        wuProgress = Ui.text(this, "", 11, Ui.MUTED, false);
+        wuProgress.setPadding(0, Ui.dp(this, 6), 0, 0);
+        body.addView(wuProgress);
+        wuButtonSlot = new LinearLayout(this);
+        wuButtonSlot.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 42));
+        blp.topMargin = Ui.dp(this, 12);
+        body.addView(wuButtonSlot, blp);
+        c.addView(body);
+        updateWindowsUpdateCard();
+    }
+
+    private void updateWindowsUpdateCard() {
+        if (wuStatus == null) return;
+        String phase = appUpdate == null ? "idle" : appUpdate.optString("phase", "idle");
+        String current = appUpdate == null ? "" : appUpdate.optString("current", "");
+        String latest = appUpdate == null ? "" : appUpdate.optString("latest", "");
+        String error = appUpdate == null ? "" : appUpdate.optString("error", "");
+        String status;
+        int color = Ui.MUTED;
+        if ("checking".equals(phase)) { status = t("正在检查 Windows 版本…"); color = Ui.BLUE; }
+        else if ("available".equals(phase)) { status = t("发现新版本") + " " + latest; color = Ui.WARN; }
+        else if ("up-to-date".equals(phase)) { status = t("已是最新版本"); color = Ui.OK; }
+        else if ("downloading".equals(phase)) { status = t("正在下载更新…"); color = Ui.BLUE; }
+        else if ("installing".equals(phase)) { status = t("正在安装更新…"); color = Ui.BLUE; }
+        else if ("restarting".equals(phase)) { status = t("Windows 正在重启，客户端会自动重连…"); color = Ui.WARN; }
+        else if ("error".equals(phase)) { status = t("更新失败") + (error.isEmpty() ? "" : "：" + error); color = Ui.DANGER; }
+        else if (appUpdate == null) { status = t("尚未检查 Windows 版本"); }
+        else { status = t("尚未检查 Windows 版本"); }
+        wuStatus.setText(status);
+        wuStatus.setTextColor(color);
+
+        StringBuilder meta = new StringBuilder();
+        if (!current.isEmpty()) meta.append(t("当前")).append(" ").append(current);
+        if (!latest.isEmpty()) {
+            if (meta.length() > 0) meta.append(" · ");
+            meta.append(t("最新")).append(" ").append(latest);
+        }
+        if (meta.length() == 0) meta.append(t("连接后可检查并安装 Windows 本体更新"));
+        wuMeta.setText(meta.toString());
+
+        boolean downloading = "downloading".equals(phase);
+        boolean installing = "installing".equals(phase) || "restarting".equals(phase);
+        int percent = appUpdate == null ? 0 : appUpdate.optInt("percent", 0);
+        wuMeter.setVisibility(downloading ? View.VISIBLE : View.GONE);
+        wuMeter.set(percent, Ui.PRIMARY);
+        if (downloading) {
+            wuProgress.setVisibility(View.VISIBLE);
+            wuProgress.setText(percent + "%");
+        } else if (installing) {
+            wuProgress.setVisibility(View.VISIBLE);
+            wuProgress.setText(t("即将重启 Windows，请保持连接"));
+        } else {
+            wuProgress.setVisibility(View.GONE);
+        }
+
+        if (wuButtonSlot != null) {
+            wuButtonSlot.removeAllViews();
+            boolean busy = "checking".equals(phase) || downloading || installing;
+            String label;
+            int kind;
+            if ("available".equals(phase)) { label = t("安装") + " " + latest; kind = Ui.BTN_FILLED; }
+            else if (busy) { label = t("更新中…"); kind = Ui.BTN_OUTLINED; }
+            else if ("up-to-date".equals(phase)) { label = t("重新检查"); kind = Ui.BTN_TONAL; }
+            else { label = t("检查更新"); kind = Ui.BTN_TONAL; }
+            LinearLayout btn = Ui.button(this, R.drawable.ic_refresh, label, kind, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    String p = appUpdate == null ? "" : appUpdate.optString("phase", "");
+                    if ("available".equals(p)) confirmInstallWindowsUpdate();
+                    else checkWindowsUpdate();
+                }
+            });
+            btn.setEnabled(!busy);
+            btn.setAlpha(busy ? 0.6f : 1f);
+            wuButtonSlot.addView(btn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 42)));
+        }
+    }
+
+    private void checkWindowsUpdate() {
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
+        client.request("app-update-check", null, new ControlClient.Callback() {
+            @Override public void onResult(boolean ok, JSONObject data, String error) {
+                if (ok && data != null) appUpdate = data;
+                else toast(t("操作失败") + "：" + friendly(error));
+                updateWindowsUpdateCard();
+                startAppUpdatePolling();
+            }
+        });
+    }
+
+    private void confirmInstallWindowsUpdate() {
+        String latest = appUpdate == null ? "" : appUpdate.optString("latest", "");
+        Ui.confirm(this, t("安装 Windows 更新"),
+                t("Windows 会下载并替换程序，然后自动重启；正在运行的服务会停止。安装期间请保持连接。"),
+                t("安装") + (latest.isEmpty() ? "" : " " + latest), new Runnable() {
+                    @Override public void run() { installWindowsUpdate(); }
+                });
+    }
+
+    private void installWindowsUpdate() {
+        if (client == null || !client.isReady()) { toast(t("尚未连接 Windows")); return; }
+        client.request("app-update-install", null, new ControlClient.Callback() {
+            @Override public void onResult(boolean ok, JSONObject data, String error) {
+                if (ok && data != null) appUpdate = data;
+                else toast(t("操作失败") + "：" + friendly(error));
+                updateWindowsUpdateCard();
+                startAppUpdatePolling();
+            }
+        });
+    }
+
+    private void startAppUpdatePolling() {
+        if (appUpdatePolling) return;
+        appUpdatePolling = true;
+        appUpdatePollStarted = System.currentTimeMillis();
+        ui.postDelayed(new Runnable() {
+            @Override public void run() { pollAppUpdate(); }
+        }, 700);
+    }
+
+    private void pollAppUpdate() {
+        if (!appUpdatePolling || isFinishing()) return;
+        if (client == null || !client.isReady()) {
+            if (System.currentTimeMillis() - appUpdatePollStarted > 90000) { appUpdatePolling = false; return; }
+            ui.postDelayed(new Runnable() {
+                @Override public void run() { pollAppUpdate(); }
+            }, 1500);
+            return;
+        }
+        client.request("app-update-status", null, new ControlClient.Callback() {
+            @Override public void onResult(boolean ok, JSONObject data, String error) {
+                if (ok && data != null) {
+                    appUpdate = data;
+                    updateWindowsUpdateCard();
+                }
+                String phase = appUpdate == null ? "" : appUpdate.optString("phase", "");
+                boolean busy = "checking".equals(phase) || "downloading".equals(phase)
+                        || "installing".equals(phase) || "restarting".equals(phase);
+                if (busy && System.currentTimeMillis() - appUpdatePollStarted < 90000) {
+                    ui.postDelayed(new Runnable() {
+                        @Override public void run() { pollAppUpdate(); }
+                    }, 1000);
+                } else {
+                    appUpdatePolling = false;
+                }
+            }
+        });
+    }
+
     private void addAboutCard() {
         LinearLayout c = card();
         LinearLayout ver = Ui.row(this);
@@ -477,6 +801,12 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         c.addView(infoRow(t("安装时间"), installTime()));
         c.addView(Ui.divider(this));
         c.addView(infoRow(t("安装包大小"), apkSize()));
+        c.addView(Ui.divider(this));
+        c.addView(infoRow(t("更新源"), t("GitHub Releases（APK / zip）")));
+        c.addView(Ui.divider(this));
+        c.addView(infoRow(t("连接方式"), t("局域网或虚拟局域网直连，同网段优先")));
+        c.addView(Ui.divider(this));
+        c.addView(infoRow(t("传输"), t("WebSocket + 端到端加密，低清预览只读")));
         c.addView(Ui.divider(this));
         c.addView(switchRow(t("自动检查更新"), null, Prefs.autoCheckUpdate(this), new Ui.OnToggle() {
             @Override public void onToggle(boolean checked) {
@@ -554,12 +884,18 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
     private LinearLayout infoRow(String label, String value) {
         LinearLayout r = Ui.row(this);
         r.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
-        r.addView(Ui.text(this, label, 13, Ui.MUTED, false),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView lab = Ui.text(this, label, 13, Ui.MUTED, false);
+        lab.setSingleLine(true);
+        r.addView(lab, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView v = Ui.text(this, value, 12.5f, Ui.TEXT, false);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        r.addView(v);
+        v.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        vlp.leftMargin = Ui.dp(this, 12);
+        r.addView(v, vlp);
         return r;
     }
 
@@ -755,12 +1091,10 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
         }
         if (topDot != null) topDot.setBackground(Ui.circle(this, ready ? Ui.OK : Ui.WARN, 0));
         if (ready) {
-            String ep = client.currentEndpoint();
-            if (ep == null || ep.isEmpty()) ep = host().lastEndpoint;
-            topSub.setText(t("当前地址") + " " + (ep == null || ep.isEmpty() ? "—" : ep));
+            int rtt = client == null ? -1 : client.rtt();
+            topSub.setText(t("已连接") + (rtt > 0 ? " · " + rtt + " ms" : ""));
         } else {
-            String ep = currentEndpointLabel();
-            topSub.setText(ep.equals("—") ? t("连接中…") : t("连接中…") + " · " + ep);
+            topSub.setText(t("连接中…"));
         }
     }
 
@@ -777,6 +1111,16 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
                 updateHeader();
                 // 连上电脑即读取并缓存Windows token 与镜像站配置
                 fetchPcSettings(false);
+                if (client != null && client.isReady()) {
+                    client.request("app-update-status", null, new ControlClient.Callback() {
+                        @Override public void onResult(boolean ok, JSONObject data, String error) {
+                            if (ok && data != null) {
+                                appUpdate = data;
+                                updateWindowsUpdateCard();
+                            }
+                        }
+                    });
+                }
                 if (!wasReady) {
                     wasReady = true;
                     renderAll();
@@ -819,3 +1163,4 @@ public class SettingsActivity extends Activity implements ControlClient.Listener
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }
+

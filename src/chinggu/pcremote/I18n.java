@@ -376,6 +376,14 @@ final class I18n {
         put("包名", "Package");
         put("安装时间", "Installed");
         put("安装包大小", "APK size");
+        put("更新配置", "Update settings");
+        put("仅用于检查 Android 新版本，不影响配对与远程连接", "Only checks for new Android versions; does not affect pairing or remote control");
+        put("更新源", "Update source");
+        put("GitHub Releases（APK / zip）", "GitHub Releases (APK / zip)");
+        put("连接方式", "Connection");
+        put("局域网或虚拟局域网直连，同网段优先", "Direct LAN or virtual LAN; same subnet preferred");
+        put("传输", "Transport");
+        put("WebSocket + 端到端加密，低清预览只读", "WebSocket + end-to-end encryption; preview is read-only");
         put("链接", "Links");
         put("帮助", "Help");
         put("Android 控制器 · 连接 Windows 控制本地服务与桌面", "Android controller · controls local services and the desktop on Windows");
@@ -393,6 +401,40 @@ final class I18n {
         put("发布页", "Releases");
         put("MIT License · © 2026 zkfpk6", "MIT License · © 2026 zkfpk6");
         put("本应用只连接你指定的 Windows，不上传任何使用数据。", "The app only connects to the Windows host you specify and uploads no usage data.");
+
+        put("实时使用率", "Live usage");
+        put("同网段", "Same subnet");
+        put("已切换为自动选择", "Switched to Auto");
+        put("自动", "Auto");
+        put("GPU 3D", "GPU 3D");
+        // v2.5.0 概览运行服务 / 端点列表 / Windows 本体更新
+        put("当前没有运行中的服务", "No running services");
+        put("整机网络", "Host network");
+        put("自动选择", "Auto");
+        put("按同网段和延迟自动选最优", "Picks the best endpoint by subnet and latency");
+        put("使用中", "In use");
+        put("未探测到", "Not probed");
+        put("正在重新连接…", "Reconnecting…");
+        put("Windows 本体", "Windows app");
+        put("与 Windows「关于」共用同一更新源", "Shares the same update source as About on Windows");
+        put("正在检查 Windows 版本…", "Checking Windows version…");
+        put("正在下载更新…", "Downloading update…");
+        put("正在安装更新…", "Installing update…");
+        put("Windows 正在重启，客户端会自动重连…", "Windows is restarting; the app will reconnect automatically…");
+        put("更新失败", "Update failed");
+        put("尚未检查 Windows 版本", "Windows version not checked");
+        put("当前", "Current");
+        put("最新", "Latest");
+        put("连接后可检查并安装 Windows 本体更新", "Connect to check and install Windows app updates");
+        put("即将重启 Windows，请保持连接", "Windows will restart soon; keep the connection");
+        put("更新中…", "Updating…");
+        put("重新检查", "Check again");
+        put("安装 Windows 更新", "Install Windows update");
+        put("Windows 会下载并替换程序，然后自动重启；正在运行的服务会停止。安装期间请保持连接。", "Windows will download and replace the app, then restart automatically. Running services will stop. Keep the connection during installation.");
+        put("安装", "Install");
+        put("检查 Windows 版本", "Check Windows version");
+        put("尚未连接 Windows", "Not connected to Windows");
+        put("操作失败", "Action failed");
     }
 
     private static boolean en;
@@ -426,3 +468,6 @@ final class I18n {
         return e == null ? zh : e;
     }
 }
+
+
+

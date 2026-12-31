@@ -22,7 +22,7 @@ import org.json.JSONObject;
  *
  * 详情页只留入口，日志不再挤在详情页里——那里既看不全，又会跟参数/更新抢版面。
  */
-public class ServiceLogActivity extends Activity implements ControlClient.Listener {
+public class ServiceLogActivity extends BaseActivity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
     public static final String EXTRA_ID = "service_id";
     public static final String EXTRA_NAME = "service_name";

@@ -99,6 +99,15 @@ final class RemoteView extends View {
         invalidate();
     }
 
+    /** 页面重建时带走当前帧，新 RemoteView 先画旧帧，避免黑屏/一直显示连接中。 */
+    Bitmap copyFrame() {
+        return bmp == null || bmp.isRecycled() ? null : bmp.copy(Bitmap.Config.ARGB_8888, false);
+    }
+
+    int frameWidth() { return imgW; }
+
+    int frameHeight() { return imgH; }
+
     float zoom() { return zoom; }
 
     /* ------------------------------------------------------------ 布局 */

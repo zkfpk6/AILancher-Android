@@ -319,7 +319,18 @@ final class ControlClient {
     }
 
     void snapshot() {
-        request("snapshot", null, null);
+        snapshot(80);
+    }
+
+    /** 只请求前 `procs` 条进程，0 表示不带进程列表；用于压低空闲时的 ctl 流量。 */
+    void snapshot(int procs) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("procs", Math.max(0, Math.min(200, procs)));
+            request("snapshot", o, null);
+        } catch (Exception e) {
+            request("snapshot", null, null);
+        }
     }
 
     /** `cmd` 是 ctl 子命令；`extra` 里的字段会原样并入请求。 */

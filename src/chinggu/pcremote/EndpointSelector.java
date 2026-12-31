@@ -45,9 +45,9 @@ final class EndpointSelector {
 
         String stateLabel() {
             if (latencyMs >= 0) {
-                return endpoint.label() + "（" + latencyMs + "ms" + (sameSubnet ? " · 同网段" : "") + "）";
+                return latencyMs + " ms" + (sameSubnet ? " · 同网段" : "");
             }
-            return endpoint.label();
+            return "未探测";
         }
     }
 
@@ -61,6 +61,15 @@ final class EndpointSelector {
 
     static void setManual(String endpoint) {
         manualOverride = endpoint == null ? "" : endpoint.trim();
+    }
+
+    /** 设置页「自动」：清空手动覆盖，下一次连接重新按网段 + 延迟选。 */
+    static void clearManual() {
+        manualOverride = "";
+    }
+
+    static String manualOverride() {
+        return manualOverride == null ? "" : manualOverride;
     }
 
     static String currentEndpoint() {

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -37,7 +38,7 @@ import java.util.Locale;
  * 手机控制台主界面（Material 3 / bottom navigation）：
  * 概览、服务（全部启停/更新/模板/详情/日志）、资源（CPU/内存/GPU/磁盘/网络/进程/释放内存）、远程。
  */
-public class DashboardActivity extends Activity implements ControlClient.Listener {
+public class DashboardActivity extends BaseActivity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
     private static final String TAB_HOME = "home";
     private static final String TAB_SERVICES = "services";
@@ -53,6 +54,8 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     private TextView previewStatus;
     private TextView previewBadge;
     private TextView previewRes, previewFps, previewRtt;
+    private TextView previewConn;
+    private View previewConnDot;
     private boolean previewStarting;
     private JSONObject snap;
     private String state = "connecting";
@@ -83,8 +86,9 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
             if (isFinishing()) return;
             if (client != null && client.isReady() && !refreshing) {
                 refreshing = true;
-                client.snapshot();
+                client.snapshot(snapshotProcs());
             }
+            if (TAB_REMOTE.equals(tab)) updatePreviewMeta();
             ui.postDelayed(this, 3000);
         }
     };
@@ -102,6 +106,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         if (b != null) tab = b.getString("tab", TAB_HOME);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
+        getWindow().setBackgroundDrawable(new ColorDrawable(Ui.BG));
         ui = new Handler(Looper.getMainLooper());
         buildShell();
         if (target == null) {
@@ -126,8 +131,16 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         Theme.sync(this);
         ui.removeCallbacks(poller);
         ui.postDelayed(poller, 1200);
-        if (client != null && client.isReady()) client.snapshot();
-        if (TAB_REMOTE.equals(tab)) startPreview();
+        if (client != null && client.isReady()) client.snapshot(snapshotProcs());
+        // 远程页还没构建时不要提前起预览：否则会先连上、后创建视图，连接状态更新丢失。
+        if (TAB_REMOTE.equals(tab) && previewView != null && previewView.getParent() == content) startPreview();
+    }
+
+    /** 不同页只取需要的进程条数：概览 5 条、服务/远程 0 条、资源 80 条，降低空闲流量。 */
+    private int snapshotProcs() {
+        if (TAB_HOME.equals(tab)) return 5;
+        if (TAB_RES.equals(tab)) return 80;
+        return 0;
     }
 
     @Override
@@ -401,25 +414,36 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         }
         @Override public void onReady(String label) {
             if (previewStatus != null && previewStatus.getText().length() > 0) previewStatus.setText("");
+            setPreviewConn(t("已连接"), Ui.OK);
+            updatePreviewMeta();
         }
         @Override public void onRetry(String label) {
             if (previewStatus != null) previewStatus.setText(t("正在重连远程画面…"));
+            if (previewRtt != null) previewRtt.setText("—");
+            setPreviewConn(t("正在重新连接…"), Ui.WARN);
         }
         @Override public void onFatal(String message) {
             if (previewStatus != null) previewStatus.setText(t("远程画面不可用") + "：" + friendly(message));
+            if (previewRtt != null) previewRtt.setText("—");
+            setPreviewConn(t("远程画面不可用"), Ui.DANGER);
             stopPreview();
         }
         @Override public void onStatus(String host, int width, int height, int fps, boolean adaptive) {
-            if (previewRes != null) previewRes.setText(width + " × " + height);
-            if (previewBadge != null) previewBadge.setText(t("低清预览") + " · " + fps + " fps");
+            if (width > 0 && height > 0 && previewRes != null) previewRes.setText(width + " × " + height);
+            // 低清预览固定 360p / 30fps；服务端 status 里的 fps/height 是全屏画面设置，
+            // 不能拿来当预览元信息，否则会显示 1080p / 45fps 甚至空值。
+            if (previewBadge != null) previewBadge.setText(t("低清预览") + " · 360p · 30 fps");
         }
         @Override public void onFrame(Bitmap bmp, int width, int height) {
             if (previewView != null) previewView.setFrame(bmp, width, height);
+            if (width > 0 && height > 0 && previewRes != null) previewRes.setText(width + " × " + height);
             if (previewStatus != null && previewStatus.getText().length() > 0) previewStatus.setText("");
         }
         @Override public void onStats(double fps, int rttMs, long frames) {
-            if (previewFps != null) previewFps.setText(Math.round(fps) + " fps");
-            if (previewRtt != null) previewRtt.setText(rttMs > 0 ? rttMs + " ms" : "—");
+            // 预览档位固定 30fps；静态画面会被服务端去重，实测帧率低于 30 不代表档位变了。
+            // 预览 ping 未返回时 onStats 会带 -1 把刚显示的延迟冲掉，这里同样回退控制连接。
+            int r = rttMs > 0 ? rttMs : (client == null ? -1 : client.rtt());
+            if (previewRtt != null) previewRtt.setText(r > 0 ? r + " ms" : "—");
         }
         @Override public void onToast(String message) { }
     };
@@ -434,9 +458,11 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
 
     private void startPreview() {
         if (target == null || previewClient != null) return;
+        previewStarting = true;
         previewClient = new RemoteClient(this, target, previewListener);
         previewClient.previewMode(360, 30);
         previewClient.start();
+        previewStarting = false;
     }
 
     private void stopPreview() {
@@ -446,8 +472,25 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         }
     }
 
+    private void setPreviewConn(String text, int color) {
+        if (previewConnDot != null) previewConnDot.setBackground(Ui.circle(this, color, 0));
+        if (previewConn != null) {
+            String ep = previewClient == null ? lastEndpoint() : previewClient.currentEndpoint();
+            if (ep == null || ep.isEmpty()) ep = lastEndpoint();
+            previewConn.setText(text + (ep == null || ep.isEmpty() ? "" : " · " + ep));
+            previewConn.setTextColor(color == Ui.OK ? Ui.MUTED : color);
+        }
+    }
+
     private void updatePreviewMeta() {
-        if (target != null && previewRtt != null && previewRtt.getText().length() == 0) previewRtt.setText("—");
+        if (target != null && previewRtt != null) {
+            int r = previewClient == null ? -1 : previewClient.rtt();
+            // 预览连接只收帧时 onStats 不一定触发；预览 ping 还没回来就先借控制连接的 rtt，
+            // 避免静态桌面一直显示「—」。
+            if (r <= 0 && client != null) r = client.rtt();
+            if (r > 0) previewRtt.setText(r + " ms");
+            else if (previewRtt.getText().length() == 0) previewRtt.setText("—");
+        }
     }
 
     private void renderRemote() {
@@ -457,7 +500,8 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         LinearLayout hr = Ui.row(this);
         hr.setGravity(Gravity.CENTER_VERTICAL);
         View dot = new View(this);
-        dot.setBackground(Ui.circle(this, "ready".equals(state) ? Ui.OK : Ui.FAINT, 0));
+        boolean previewReady = previewClient != null && previewClient.isReady();
+        dot.setBackground(Ui.circle(this, previewReady ? Ui.OK : Ui.FAINT, 0));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(this, 8), Ui.dp(this, 8));
         dlp.rightMargin = Ui.dp(this, 8);
         hr.addView(dot, dlp);
@@ -467,9 +511,12 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         hcol.addView(Ui.title(this, name, 16, Ui.TEXT));
         String ep = lastEndpoint();
         if (ep == null || ep.isEmpty()) ep = "—";
-        TextView sub = Ui.text(this, t("已连接") + " · " + ep, 11.5f, Ui.MUTED, false);
+        TextView sub = Ui.text(this, t("连接中…") + " · " + ep, 11.5f, Ui.MUTED, false);
         sub.setPadding(0, Ui.dp(this, 3), 0, 0);
         hcol.addView(sub);
+        previewConnDot = dot;
+        previewConn = sub;
+        if (previewClient != null && previewClient.isReady()) setPreviewConn(t("已连接"), Ui.OK);
         hr.addView(hcol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         hostCard.addView(hr);
         content.addView(hostCard, lpTop(8));
@@ -479,11 +526,22 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         FrameLayout box = new FrameLayout(this);
         box.setBackground(Ui.round(this, 0xFF0B0C10, 20, 0, 0));
         box.setClipToOutline(true);
+        // 换主题/重建页面时，旧 RemoteView 里的最后一帧会随旧 View 一起丢掉；
+        // 先复制出来垫到新 View，避免静态桌面在重连前一直黑屏 + “正在连接…”。
+        Bitmap carry = null;
+        int carryW = 0, carryH = 0;
+        if (previewView != null) {
+            carry = previewView.copyFrame();
+            carryW = previewView.frameWidth();
+            carryH = previewView.frameHeight();
+        }
         previewView = new RemoteView(this);
         previewView.setInput(previewInput);
+        if (carry != null && carryW > 0 && carryH > 0) previewView.setFrame(carry, carryW, carryH);
         box.addView(previewView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         previewStatus = Ui.centered(this, t("正在连接远程画面…"), 13, 0xFFC6C3CD, false);
+        if (carry != null) previewStatus.setText("");
         box.addView(previewStatus, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         View tap = new View(this);
@@ -497,7 +555,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         pc.addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
         LinearLayout cap = Ui.row(this);
         cap.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 12));
-        previewBadge = Ui.text(this, t("低清预览"), 11.5f, Ui.MUTED, false);
+        previewBadge = Ui.text(this, t("低清预览") + " · 360p · 30 fps", 11.5f, Ui.MUTED, false);
         cap.addView(previewBadge, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         cap.addView(Ui.text(this, t("轻触进入全屏"), 11.5f, Ui.PRIMARY, true));
         pc.addView(cap);
@@ -505,8 +563,8 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
 
         LinearLayout meta = Ui.card(this);
         LinearLayout mr = Ui.row(this);
-        previewRes = metricCol(mr, t("分辨率"), "—");
-        previewFps = metricCol(mr, t("帧率"), "—");
+        previewRes = metricCol(mr, t("分辨率"), "640 × 360");
+        previewFps = metricCol(mr, t("帧率"), "30 fps");
         previewRtt = metricCol(mr, t("延迟"), "—");
         meta.addView(mr);
         TextView note = Ui.text(this, t("预览为低清只读画面，进入全屏后才能操作 Windows"), 11, Ui.FAINT, false);
@@ -583,7 +641,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
                     if (ok && data != null) Prefs.cachePcSettings(DashboardActivity.this, data);
                 }
             });
-            client.snapshot();
+            client.snapshot(snapshotProcs());
         }
     }
 
@@ -614,7 +672,9 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     private void renderTab() {
         if (content == null) return;
         updateSearchBar();
-        if (TAB_REMOTE.equals(tab) && previewView != null && previewView.getParent() != null) {
+        if (TAB_REMOTE.equals(tab) && previewView != null && previewView.getParent() == content) {
+            // 快照刷新时不要重建远程页，否则预览会被反复移除/重连。
+            if (previewClient == null && !previewStarting) startPreview();
             updatePreviewMeta();
             return;
         }
@@ -656,16 +716,19 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
     private LinearLayout resourceTile(String label, String value, String sub, float pctValue, int color) {
         LinearLayout tile = Ui.card(this);
         tile.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        tile.setMinimumHeight(Ui.dp(this, 118));
         tile.addView(Ui.text(this, label, 11.5f, Ui.MUTED, false));
-        TextView v = Ui.title(this, value, 22, Ui.TEXT);
+        TextView v = Ui.title(this, value, 19, Ui.TEXT);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
         v.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
         tile.addView(v);
         Ui.Meter m = new Ui.Meter(this);
         tile.addView(m, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 8)));
         m.set(pctValue, color);
         TextView s = Ui.text(this, sub, 10.5f, Ui.MUTED, false);
-        s.setSingleLine(false);
-        s.setMaxLines(2);
+        s.setSingleLine(true);
+        s.setEllipsize(TextUtils.TruncateAt.END);
         s.setPadding(0, Ui.dp(this, 8), 0, 0);
         tile.addView(s);
         return tile;
@@ -687,6 +750,79 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         col.addView(m, mlp);
         m.set(pctValue, color);
         return col;
+    }
+
+    /** 两列磁贴网格：左右等宽，中间固定 8dp 间距。 */
+    private LinearLayout twoTileRow(View left, View right) {
+        LinearLayout row = Ui.row(this);
+        row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(Ui.hspace(this, 8));
+        row.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
+    /** GPU 型号/温度/功耗说明，单行放在 GPU 磁贴上方，不占资源磁贴槽位。 */
+    private LinearLayout gpuInfoLine(JSONObject gpu) {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.HORIZONTAL);
+        p.setGravity(Gravity.CENTER_VERTICAL);
+        p.setPadding(Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2), 0);
+        StringBuilder sb = new StringBuilder(t("显卡"));
+        if (gpu == null) {
+            sb.append(" · ").append(t("未检测到 GPU"));
+        } else {
+            String name = gpu.optString("name", "");
+            sb.append(" · ").append(name.isEmpty() ? "GPU" : name);
+            double temp = gpu.optDouble("temp", 0), power = gpu.optDouble("power", 0);
+            if (temp > 0) sb.append(String.format(Locale.US, " · %.0f°C", temp));
+            if (power > 0) sb.append(String.format(Locale.US, " · %.0fW", power));
+        }
+        TextView tv = Ui.text(this, sb.toString(), 11.5f, Ui.MUTED, false);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        p.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return p;
+    }
+
+    /** 磁盘磁贴：两列网格用，内容改为上下排，避免半宽卡片文字挤压。 */
+    private LinearLayout diskCard(JSONObject d) {
+        LinearLayout dc = Ui.card(this);
+        dc.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        dc.setMinimumHeight(Ui.dp(this, 168));
+        String dn = d.optString("name", "Disk");
+        String model = d.optString("model", "");
+        TextView title = Ui.title(this, dn + (model.isEmpty() ? "" : " · " + model), 13.5f, Ui.TEXT);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        dc.addView(title);
+        String media = d.optString("media", "");
+        StringBuilder dsub = new StringBuilder();
+        if (!media.isEmpty()) dsub.append(media);
+        if (d.optDouble("temp", 0) > 0) dsub.append(String.format(Locale.US, " · %.0f°C", d.optDouble("temp", 0)));
+        TextView ds = Ui.text(this, dsub.length() == 0 ? "—" : dsub.toString(), 10.5f, Ui.MUTED, false);
+        ds.setSingleLine(true);
+        ds.setEllipsize(TextUtils.TruncateAt.END);
+        ds.setPadding(0, Ui.dp(this, 5), 0, 0);
+        dc.addView(ds);
+
+        dc.addView(barBlock(t("活动时间"), pct(d.optDouble("active", 0)),
+                (float) d.optDouble("active", 0), Ui.PRIMARY), lpTop(10));
+        long total = d.optLong("total", 0), free = d.optLong("free", 0);
+        long usedB = total - free;
+        float usedPct = total > 0 ? (float) (usedB * 100.0 / total) : 0f;
+        TextView cap = Ui.text(this, pct(usedPct), 13, Ui.TEXT, true);
+        cap.setPadding(0, Ui.dp(this, 10), 0, 0);
+        dc.addView(cap);
+        TextView capSub = Ui.text(this, bytes(usedB) + " / " + bytes(total), 10.5f, Ui.MUTED, false);
+        capSub.setSingleLine(true);
+        capSub.setPadding(0, Ui.dp(this, 3), 0, 0);
+        dc.addView(capSub);
+        TextView rw = Ui.text(this, "读 " + rate(d.optDouble("read", 0)) + " · 写 " + rate(d.optDouble("write", 0)),
+                10, Ui.FAINT, false);
+        rw.setSingleLine(true);
+        rw.setPadding(0, Ui.dp(this, 7), 0, 0);
+        dc.addView(rw);
+        return dc;
     }
 
     private void addHeader(String title, String trailing) {        LinearLayout row = Ui.row(this);
@@ -776,7 +912,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
             content.addView(r1, lpTop(12));
 
             LinearLayout r2 = Ui.row(this);
-            r2.addView(statCard(t("网络"), "↓ " + rate(netDown), "↑ " + rate(netUp), 0, Ui.OK, TAB_RES),
+            r2.addView(statCard(t("整机网络"), "↓ " + rate(netDown), "↑ " + rate(netUp), 0, Ui.OK, TAB_RES),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             r2.addView(Ui.hspace(this, 10));
             String gpuVal = gpu == null ? "—" : pct(gpu.optDouble("threeD", 0));
@@ -786,7 +922,7 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
             content.addView(r2, lpTop(10));
         }
 
-        // 服务概览
+        // 服务概览：直接列出运行中的服务并允许停止，不再放「查看服务」跳转按钮。
         addSection(t("服务"));
         LinearLayout svc = Ui.card(this);
         LinearLayout svcTop = Ui.row(this);
@@ -797,15 +933,38 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         svcSub.setPadding(0, Ui.dp(this, 3), 0, 0);
         svcCol.addView(svcSub);
         svcTop.addView(svcCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        svcTop.addView(Ui.button(this, 0, t("查看服务"), Ui.BTN_TONAL, new View.OnClickListener() {
-            @Override public void onClick(View v) { switchTab(TAB_SERVICES); }
-        }));
+        if (running > 0) {
+            TextView pill = Ui.centered(this, t("运行中"), 10.5f, Ui.OK, true);
+            pill.setBackground(Ui.pill(this, 0x2234C759, 0));
+            pill.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
+            svcTop.addView(pill);
+        }
         svc.addView(svcTop);
         int updates = updateCount();
         if (updates > 0) {
             TextView up = Ui.text(this, updates + " " + t("个服务有更新"), 12.5f, Ui.WARN, true);
             up.setPadding(0, Ui.dp(this, 12), 0, 0);
             svc.addView(up);
+        }
+        JSONArray serviceArr = snap.optJSONArray("services");
+        List<JSONObject> runningList = new ArrayList<JSONObject>();
+        if (serviceArr != null) {
+            for (int i = 0; i < serviceArr.length(); i++) {
+                JSONObject s = serviceArr.optJSONObject(i);
+                if (s == null) continue;
+                String st = s.optString("state", "stopped");
+                if ("running".equals(st) || "starting".equals(st)) runningList.add(s);
+            }
+        }
+        svc.addView(Ui.divider(this));
+        if (runningList.isEmpty()) {
+            TextView empty = Ui.text(this, t("当前没有运行中的服务"), 12.5f, Ui.MUTED, false);
+            empty.setPadding(Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 8));
+            svc.addView(empty);
+        } else {
+            for (int i = 0; i < runningList.size(); i++) {
+                svc.addView(overviewServiceRow(runningList.get(i)));
+            }
         }
         content.addView(svc, lpTop(10));
 
@@ -828,8 +987,46 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
         }
     }
 
-    private View statCard(String label, String value, String sub, double pct, int color, final String goTab) {
-        LinearLayout c = Ui.cardClickable(this, new View.OnClickListener() {
+    /** 概览里的运行中服务行：名称、状态、端口，右侧直接停止；整行可进详情。 */
+    private LinearLayout overviewServiceRow(final JSONObject s) {
+        final String id = s.optString("id", "");
+        final String name = s.optString("name", id);
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 2), Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 10));
+        View dot = new View(this);
+        dot.setBackground(Ui.circle(this, Ui.OK, 0));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(this, 7), Ui.dp(this, 7));
+        dlp.rightMargin = Ui.dp(this, 10);
+        row.addView(dot, dlp);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView nv = Ui.text(this, name, 14, Ui.TEXT, true);
+        nv.setSingleLine(true);
+        nv.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(nv);
+        StringBuilder sub = new StringBuilder(stateLabel(s.optString("state", "running")));
+        int port = s.optInt("port", 0);
+        if (port > 0) sub.append(" · ").append(t("端口")).append(" ").append(port);
+        TextView sv = Ui.text(this, sub.toString(), 11, Ui.MUTED, false);
+        sv.setSingleLine(true);
+        sv.setPadding(0, Ui.dp(this, 3), 0, 0);
+        col.addView(sv);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView stop = Ui.textButton(this, t("停止"), new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmService(id, name, "stop"); }
+        });
+        stop.setTextColor(Ui.DANGER);
+        row.addView(stop);
+        Ui.press(row, Ui.round(this, Color.TRANSPARENT, 14, 0, 0));
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openDetail(s); }
+        });
+        return row;
+    }
+
+    private View statCard(String label, String value, String sub, double pct, int color, final String goTab) {        LinearLayout c = Ui.cardClickable(this, new View.OnClickListener() {
             @Override public void onClick(View v) { switchTab(goTab); }
         });
         c.setPadding(Ui.dp(this, 15), Ui.dp(this, 14), Ui.dp(this, 15), Ui.dp(this, 14));
@@ -1252,10 +1449,6 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
             acts.addView(smallBtn(t("停止"), Ui.BTN_OUTLINED, new View.OnClickListener() {
                 @Override public void onClick(View v) { confirmService(id, name, "stop"); }
             }), weightLp());
-            acts.addView(Ui.hspace(this, 6));
-            acts.addView(smallBtn(t("重启"), Ui.BTN_TEXT, new View.OnClickListener() {
-                @Override public void onClick(View v) { doService(id, name, "restart"); }
-            }), weightLp());
         } else {
             acts.addView(smallBtn(t("启动"), Ui.BTN_FILLED, new View.OnClickListener() {
                 @Override public void onClick(View v) { doService(id, name, "start"); }
@@ -1391,58 +1584,38 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
             double memPct = stats.optDouble("memPct", memTotal > 0 ? memUsed * 100.0 / memTotal : 0);
             JSONObject gpu = stats.optJSONObject("gpu");
 
-            // 三种资源各一块磁贴：进度条整条铺满，文字只放在条的上下，不在左右。
-            LinearLayout tiles = Ui.row(this);
-            tiles.setPadding(0, Ui.dp(this, 12), 0, 0);
+            // 5 个资源磁贴：CPU、内存、GPU 3D、显存、共享内存；每行 2 个。
             String cpuSub = stats.optInt("cores", 0) + " " + t("核") + tempSuffix(stats.optDouble("cpuTemp", 0));
-            LinearLayout t1 = resourceTile("CPU", pct(cpu), cpuSub, (float) cpu, Ui.PRIMARY);
-            tiles.addView(t1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            tiles.addView(Ui.hspace(this, 8));
-            LinearLayout t2 = resourceTile(t("内存"), pct(memPct), bytesPair(memUsed, memTotal), (float) memPct, Ui.BLUE);
-            tiles.addView(t2, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            tiles.addView(Ui.hspace(this, 8));
-            String gpuSub = gpu == null ? t("未检测到 GPU")
-                    : bytesPair(gpu.optLong("memUsed", 0), gpu.optLong("memTotal", 0));
-            LinearLayout t3 = resourceTile(t("显卡"), gpu == null ? "—" : pct(gpu.optDouble("threeD", 0)),
-                    gpuSub, gpu == null ? 0 : (float) gpu.optDouble("threeD", 0), Ui.PRIMARY);
-            tiles.addView(t3, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            content.addView(tiles);
+            LinearLayout r1 = twoTileRow(
+                    resourceTile("CPU", pct(cpu), cpuSub, (float) cpu, Ui.PRIMARY),
+                    resourceTile(t("内存"), pct(memPct), bytesPair(memUsed, memTotal), (float) memPct, Ui.BLUE));
+            content.addView(r1, lpTop(12));
+            content.addView(gpuInfoLine(gpu));
 
-            if (gpu != null) {
-                LinearLayout gc = Ui.card(this);
-                LinearLayout gt = Ui.row(this);
-                gt.addView(Ui.title(this, t("显卡"), 16, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                StringBuilder tail = new StringBuilder();
-                if (gpu.optDouble("temp", 0) > 0) tail.append(String.format(Locale.US, "%.0f°C", gpu.optDouble("temp", 0)));
-                if (gpu.optDouble("power", 0) > 0) {
-                    if (tail.length() > 0) tail.append(" · ");
-                    tail.append(String.format(Locale.US, "%.0fW", gpu.optDouble("power", 0)));
-                }
-                if (tail.length() > 0) gc.addView(Ui.text(this, tail.toString(), 12, Ui.MUTED, false));
-                gc.addView(gt);
-                String gn = gpu.optString("name", "");
-                if (!gn.isEmpty()) {
-                    TextView nameView = Ui.text(this, gn, 12, Ui.MUTED, false);
-                    nameView.setPadding(0, Ui.dp(this, 5), 0, 0);
-                    gc.addView(nameView);
-                }
+            float gpu3d = gpu == null ? 0 : (float) gpu.optDouble("threeD", 0);
+            long vmUsed = gpu == null ? 0 : gpu.optLong("memUsed", 0);
+            long vmTotal = gpu == null ? 0 : gpu.optLong("memTotal", 0);
+            float vmPct = vmTotal > 0 ? (float) (vmUsed * 100.0 / vmTotal) : 0f;
+            LinearLayout r2 = twoTileRow(
+                    resourceTile(t("GPU 3D"), gpu == null ? "—" : pct(gpu3d), gpu == null ? t("未检测到 GPU") : t("实时使用率"),
+                            gpu3d, Ui.PRIMARY),
+                    resourceTile(t("显存"), gpu == null ? "—" : pct(vmPct),
+                            gpu == null ? t("未检测到 GPU") : bytesPair(vmUsed, vmTotal), vmPct, Ui.PRIMARY));
+            content.addView(r2, lpTop(4));
 
-                long vmUsed = gpu.optLong("memUsed", 0), vmTotal = gpu.optLong("memTotal", 0);
-                float vmPct = vmTotal > 0 ? (float) (vmUsed * 100.0 / vmTotal) : 0f;
-                gc.addView(barBlock(t("显存"), bytes(vmUsed) + " / " + bytes(vmTotal) + " · " + pct(vmPct),
-                        vmPct, Ui.PRIMARY), lpTop(12));
-                gc.addView(barBlock(t("3D"), pct(gpu.optDouble("threeD", 0)),
-                        (float) gpu.optDouble("threeD", 0), Ui.PRIMARY), lpTop(12));
-                long shUsed = gpu.optLong("sharedUsed", 0), shTotal = gpu.optLong("sharedTotal", 0);
-                float shPct = shTotal > 0 ? (float) (shUsed * 100.0 / shTotal) : 0f;
-                gc.addView(barBlock(t("共享内存"), bytes(shUsed) + " / " + bytes(shTotal), shPct, Ui.BLUE), lpTop(12));
-                content.addView(gc, lpTop(10));
-            }
+            long shUsed = gpu == null ? 0 : gpu.optLong("sharedUsed", 0);
+            long shTotal = gpu == null ? 0 : gpu.optLong("sharedTotal", 0);
+            float shPct = shTotal > 0 ? (float) (shUsed * 100.0 / shTotal) : 0f;
+            LinearLayout r3 = twoTileRow(
+                    resourceTile(t("共享内存"), gpu == null ? "—" : pct(shPct),
+                            gpu == null ? t("未检测到 GPU") : bytesPair(shUsed, shTotal), shPct, Ui.BLUE),
+                    new View(this));
+            content.addView(r3, lpTop(8));
 
             // 网络
             LinearLayout netCard = Ui.card(this);
             LinearLayout nt = Ui.row(this);
-            nt.addView(Ui.title(this, t("网络"), 16, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            nt.addView(Ui.title(this, t("整机网络"), 16, Ui.TEXT), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             nt.addView(Ui.icon(this, R.drawable.ic_wifi, 17, Ui.OK));
             netCard.addView(nt);
             LinearLayout nrow = Ui.row(this);
@@ -1464,41 +1637,25 @@ public class DashboardActivity extends Activity implements ControlClient.Listene
             netCard.addView(nt2);
             content.addView(netCard, lpTop(10));
 
-            // 磁盘
+            // 磁盘：一行 2 个；只有 1 块时左侧一块、右侧留空，保持两列网格。
             JSONArray disks = stats.optJSONArray("disks");
             if (disks != null && disks.length() > 0) {
                 addSection(t("磁盘"));
-                for (int i = 0; i < disks.length(); i++) {
-                    JSONObject d = disks.optJSONObject(i);
-                    if (d == null) continue;
-                    LinearLayout dc = Ui.card(this);
-                    LinearLayout dt = Ui.row(this);
-                    String dn = d.optString("name", "Disk");
-                    String model = d.optString("model", "");
-                    LinearLayout dcol = new LinearLayout(this);
-                    dcol.setOrientation(LinearLayout.VERTICAL);
-                    dcol.addView(Ui.title(this, dn + (model.isEmpty() ? "" : " · " + model), 14, Ui.TEXT));
-                    String media = d.optString("media", "");
-                    StringBuilder dsub = new StringBuilder();
-                    if (!media.isEmpty()) dsub.append(media);
-                    if (d.optDouble("temp", 0) > 0) dsub.append(String.format(Locale.US, " · %.0f°C", d.optDouble("temp", 0)));
-                    if (dsub.length() > 0) {
-                        TextView ds = Ui.text(this, dsub.toString(), 11.5f, Ui.MUTED, false);
-                        ds.setPadding(0, Ui.dp(this, 4), 0, 0);
-                        dcol.addView(ds);
+                int di = 0;
+                while (di < disks.length()) {
+                    JSONObject d1 = disks.optJSONObject(di);
+                    JSONObject d2 = di + 1 < disks.length() ? disks.optJSONObject(di + 1) : null;
+                    if (d1 == null) { di++; continue; }
+                    LinearLayout row = Ui.row(this);
+                    row.addView(diskCard(d1), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    row.addView(Ui.hspace(this, 8));
+                    if (d2 != null) {
+                        row.addView(diskCard(d2), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    } else {
+                        row.addView(new View(this), new LinearLayout.LayoutParams(0, Ui.dp(this, 1), 1f));
                     }
-                    dt.addView(dcol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                    dc.addView(dt);
-                    dc.addView(barBlock(t("活动时间"), pct(d.optDouble("active", 0)),
-                            (float) d.optDouble("active", 0), Ui.PRIMARY), lpTop(10));
-                    long usedB = d.optLong("total", 0) - d.optLong("free", 0);
-                    float usedPct = d.optLong("total", 0) > 0 ? (float) (usedB * 100.0 / d.optLong("total", 0)) : 0f;
-                    String ds2 = bytes(usedB) + " / " + bytes(d.optLong("total", 0)) + " · " + pct(usedPct)
-                            + " · R " + rate(d.optDouble("read", 0)) + " · W " + rate(d.optDouble("write", 0));
-                    TextView dv = Ui.text(this, ds2, 11, Ui.FAINT, false);
-                    dv.setPadding(0, Ui.dp(this, 8), 0, 0);
-                    dc.addView(dv);
-                    content.addView(dc, lpTop(10));
+                    content.addView(row, lpTop(10));
+                    di += 2;
                 }
             }
         }

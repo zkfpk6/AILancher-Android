@@ -46,7 +46,7 @@ import android.widget.Toast;
  * 画面全屏、无常驻上下栏；顶部一个小把手，点一下/下拉才露出关闭、状态、指针模式、旋转、按键；
  * 左下角常驻一个键盘键；按键收进底部弹出的按键页。轻点画面收起工具条。
  */
-public class RemoteActivity extends Activity implements RemoteClient.Listener, RemoteView.Input {
+public class RemoteActivity extends BaseActivity implements RemoteClient.Listener, RemoteView.Input {
 
     static final String EXTRA_URL = "url";
 

@@ -6,7 +6,7 @@ AILancher 的 Android 客户端：**不在 Windows 旁，也能操控 Windows �
 
 ## 它解决什么问题
 
-AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在机器前：服务挂了想重启一下、模型跑完想看看显存/内存、睡前想确认机器还在正常工作，或者需要直接操作一下桌面。
+AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在机器前：服务停了想处理一下、模型跑完想看看显存/内存、睡前想确认机器还在正常工作，或者需要直接操作一下桌面。
 
 这个 Android 客户端就是 AILancher 的随身控制台：
 
@@ -17,7 +17,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 
 ## 使用场景举例
 
-- **躺在客厅 / 床上**：打开 App 看 CPU、内存、GPU、服务状态；发现某个服务停了，直接在 Android 上调起并重启，启动后自动跳进日志页看输出。
+- **躺在客厅 / 床上**：打开 App 看 CPU、内存、GPU 与服务状态；概览直接列出运行中的服务，可停止或进详情看日志。
 - **模型 / 任务跑完**：看显存、3D 占用与共享内存；点「释放内存」清理工作集。
 - **临时需要这台机器**：远程 tab 的低清预览先确认画面，再轻触进入全屏，用触控手势点按、拖动、滚动，或切到指针模式像触控板一样移动光标。
 - **离开家里的网络**：先在 Windows 和 Android 上都启动 EasyTier 或 Tailscale，再扫码配对；虚拟网卡地址会自动进入端点列表，按同网段与延迟自动选择。
@@ -41,7 +41,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 </p>
 
 <p align="center">
-  <sub>左：服务页支持搜索、筛选、启停与检查更新；右：CPU / 内存 / 显卡三张等宽磁贴，显卡保留显存、3D 与共享内存，进度条圆角完整裁剪。</sub>
+  <sub>左：服务页支持搜索、筛选、启停与检查更新；右：资源页 CPU / 内存 / 显卡三种资源五个磁贴，一行两张，显卡保留专用显存、3D 与共享内存，进度条圆角完整裁剪。</sub>
 </p>
 
 <p align="center">
@@ -76,11 +76,11 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 
 通过端到端加密通道复用 Windows AILancher 的能力：
 
-- **概览**：主机名、在线状态与当前连接地址，CPU / 内存 / 网络 / GPU 四张指标卡，运行中服务数。
-- **服务**：搜索与筛选，启动 / 停止 / 重启，检查更新与全部更新，进入详情；点「启动」自动跳到日志页。
-- **资源**：CPU / 内存 / 显卡三张等宽磁贴，显卡保留专用显存、3D、共享内存；下方网络汇总、磁盘活动时间与容量 / 读写、进程 Top 80 与结束进程。
-- **远程**：页面自带低清只读预览（360p / 30fps，不写全局画质设置），轻触预览进入全屏远程桌面；离开页面自动停预览。
-- **设置**：当前连接地址、全部端点 `IP:端口` 与延迟、手动切换、测速、读取 Windows 设置（Token / 镜像站同步，只读回显）、语言（中文 / English）、外观（主题与主色）、关于与自动检查更新。
+- **概览**：主机名、在线状态与当前连接地址，CPU / 内存 / 网络 / GPU 四张指标卡；运行中服务直接列出，可停止或进详情，不再跳转服务页。
+- **服务**：搜索与筛选，启动 / 停止，检查更新与全部更新，进入详情；点「启动」自动跳到日志页。启停只操作单个服务，不重启 Windows 本体。
+- **资源**：CPU / 内存 / 显卡三种资源五个磁贴，一行两张：CPU、内存、GPU 3D、专用显存、共享内存；显卡信息栏保留型号 / 温度 / 功耗。下方网络汇总，磁盘按两列排列，显示活动时间与容量 / 读写，进程 Top 80 与结束进程。
+- **远程**：页面自带低清只读预览（固定 360p / 30fps，不写全局画质设置），轻触预览进入全屏远程桌面；离开页面自动停预览。
+- **设置**：自动选择或手动指定端点（`IP:端口` 列表带彩色延迟圆点与选中态）、测速、读取 Windows 设置（Token / 镜像站同步，只读回显）、安装 Windows 本体更新、语言（中文 / English）、外观（主题与主色）、关于与自动检查更新。Windows 更新由 Android 触发：下载并替换程序后 Windows 自动重启，客户端自动重连。
 
 ### 3. 主题与国际化
 
@@ -101,7 +101,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 在 Windows「远程控制」页也可以直接扫码下载本 App，不用另开浏览器。
 
 ```powershell
-& 'C:\Program Files\platform-tools\adb.exe' install -r ..\build\android\release\AILancher-Mobile-2.4.0.apk
+& 'C:\Program Files\platform-tools\adb.exe' install -r ..\build\android\release\AILancher-Mobile-2.5.0.apk
 # 或手动把 APK 传到 Android 设备安装；首次安装需允许「安装未知来源应用」
 ```
 
@@ -109,7 +109,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 |---|---|
 | 包名 | `chinggu.pcremote` |
 | 应用名 / 图标 | **AILancher**（与 Windows 版一致） |
-| 当前版本 | 2.4.0（versionCode 14） |
+| 当前版本 | 2.5.0（versionCode 15） |
 | minSdk / targetSdk | 26（Android 8.0）/ 34（Android 14） |
 | 实现 | 纯 Java，无 AndroidX / Compose；`org.json` + `zxing-core-3.5.3` |
 
@@ -126,7 +126,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 本目录 `E:\AILancher\android-source` 是独立 Git 仓库 `AILancher-Android` 的本地工作区；构建产物和工具链放在同级 `E:\AILancher\build`，不进 Git。
 
 ```powershell
-.\build.ps1            # 默认输出 ..\build\android\release\AILancher-Mobile-2.4.0.apk（2.4.0 / 14）
+.\build.ps1            # 默认输出 ..\build\android\release\AILancher-Mobile-2.5.0.apk（2.5.0 / 15）
 ```
 
 `build.ps1` 全流程：`aapt2 compile` → `aapt2 link` → `javac` → `jar` → `d8` → 写入 `classes.dex` → `zipalign` → `apksigner sign`（v2+v3；minSdk 26 不再需要 v1）→ `apksigner verify` / `aapt2 dump badging` / 打印 SHA-256。签名口令来自环境变量 `AILANCHER_KS_PASS` / `AILANCHER_KEY_PASS` 或本地未跟踪的 `keystore\signing.properties`，不写入仓库。
@@ -147,5 +147,6 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 - [配对与设备](docs/02_要件定义/F-01_配对与设备.md)
 - [五页控制台](docs/02_要件定义/F-02_五页控制台.md)
 - [远程画面与控制](docs/02_要件定义/F-03_远程画面与控制.md)
-- [v2.4.0 版本说明](docs/versions/v2.4.0.md) · [更新日志](docs/CHANGELOG.md)
+- [v2.5.0 版本说明](docs/versions/v2.5.0.md) · [更新日志](docs/CHANGELOG.md)
 - [根因与防复发](docs/08_根因与防复发.md)
+

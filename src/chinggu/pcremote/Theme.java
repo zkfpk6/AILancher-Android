@@ -26,6 +26,15 @@ final class Theme {
     private Theme() {}
 
     /**
+     * 必须在 Activity 的 {@code super.onCreate} 之前调用：选深/浅两套 windowBackground。
+     * 否则浅色主题下系统启动窗口仍用清单里的深色底，切主题会先闪一帧黑。
+     */
+    static void applyWindow(android.app.Activity a) {
+        if (a == null) return;
+        a.setTheme(isDark(a) ? R.style.AppTheme_Dark : R.style.AppTheme_Light);
+    }
+
+    /**
      * 每个 Activity 在 onCreate / onResume 里（I18n.apply 之后）调用：
      * 首次只记录当前主题代数；之后发现代数变了就重建自己。
      */
