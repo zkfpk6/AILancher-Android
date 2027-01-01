@@ -50,6 +50,8 @@ final class RemoteClient {
     private volatile int rtt = -1;
     private long frames;
     private long statStart = System.currentTimeMillis();
+    private long lastBinLog;
+    private long lastFrameLog;
     private final StreamSettings settings;
     private boolean preview;
     private int previewHeight = 360;
@@ -137,8 +139,16 @@ final class RemoteClient {
             }
             EndpointSelector.Pick pick = EndpointSelector.pick(ctx, target);
             if (pick == null) {
-                postConnecting("没有可用地址");
-                break;
+                // 不能 break：EasyTier/直连地址会随电脑休眠、网卡切换而暂时消失，
+                // 以前这里直接退出重连线程，用户看到的就是「连过一次后永远黑着」。
+                postRetry("没有可用地址，正在重试…");
+                try {
+                    Thread.sleep(backoff);
+                } catch (InterruptedException ignored) {
+                    if (stopped) break;
+                }
+                backoff = Math.min((int) Math.round(backoff * 1.6), 5000);
+                continue;
             }
             postConnecting("自动选择端点：" + pick.stateLabel());
             activeEndpoint = pick.endpoint.label();
@@ -276,18 +286,29 @@ final class RemoteClient {
     }
 
     private void handleBinary(E2e session, byte[] data) {
+        // 诊断日志每秒最多一条：帧率 60fps 时逐帧打日志会拖慢解码线程、刷爆 logcat。
+        long logNow = System.currentTimeMillis();
+        if (logNow - lastBinLog >= 1000) {
+            lastBinLog = logNow;
+            android.util.Log.i("AILB", "bin=" + (data == null ? -1 : data.length));
+        }
         if (!session.isReady()) return;
         byte[] plain;
         try {
             plain = session.open(data);
         } catch (Exception e) {
+            android.util.Log.w("AILB", "open: " + e);
             return;
         }
-        if (plain == null) return; // 重放帧
+        if (plain == null) {
+            android.util.Log.i("AILB", "replay");
+            return;
+        }
         E2e.Inner inner;
         try {
             inner = E2e.decodeInner(plain);
         } catch (Exception e) {
+            android.util.Log.w("AILB", "inner: " + e);
             return;
         }
         JSONObject f = inner.json;
@@ -319,6 +340,13 @@ final class RemoteClient {
                 bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
             } catch (Exception ignored) { }
             if (bmp == null) return;
+            if (logNow - lastFrameLog >= 1000) {
+                lastFrameLog = logNow;
+                android.util.Log.i("AILF", "jpeg=" + jpeg.length + " bmp=" + bmp.getWidth() + "x" + bmp.getHeight()
+                        + " px=" + Integer.toHexString(bmp.getPixel(bmp.getWidth() / 2, bmp.getHeight() / 2))
+                        + "," + Integer.toHexString(bmp.getPixel(bmp.getWidth() / 4, bmp.getHeight() / 4))
+                        + " w=" + w + " h=" + h);
+            }
             final Bitmap frame = bmp;
             frames++;
             long now = System.currentTimeMillis();
@@ -358,12 +386,7 @@ final class RemoteClient {
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
                 while (!stopped && ready) {
-                    try {
-                        Thread.sleep(5000);
-                    } catch (InterruptedException ignored) {
-                        break;
-                    }
-                    if (!ready) break;
+                    // 先测一次再睡：否则首屏 5 秒内延迟一直显示「—」。
                     lastPingAt = System.currentTimeMillis();
                     JSONObject o = new JSONObject();
                     try {
@@ -371,6 +394,11 @@ final class RemoteClient {
                         o.put("ts", System.currentTimeMillis());
                         sendJson(o);
                     } catch (Exception ignored) { }
+                    try {
+                        Thread.sleep(5000);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    }
                 }
             }
         }, "remote-ping");
@@ -468,18 +496,23 @@ final class RemoteClient {
         } catch (Exception ignored) { }
     }
 
-    /** 手机侧修改画面参数（自适应 / 固定分辨率 / 帧率）：立即保存并下发给电脑。 */
-    void setStream(boolean adaptive, int height, int fps) {
+    /** 手机侧修改画面参数（自适应 / 固定分辨率 / 帧率 / 目标码率）：立即保存并下发给电脑。 */
+    void setStream(boolean adaptive, int height, int fps, int kbps) {
         preview = false;
         settings.adaptive = adaptive;
         settings.height = StreamSettings.normalizeHeight(height);
         settings.fps = StreamSettings.normalizeFps(fps);
+        settings.kbps = Math.max(0, kbps);
         if (adaptive) settings.ladderIndex = StreamSettings.nearestLadder(settings.height, settings.fps);
         settings.save(ctx);
         adaptDown = 0;
         adaptUp = 0;
         adaptCoolUntil = System.currentTimeMillis() + 2500;
         sendStream();
+    }
+
+    void setStream(boolean adaptive, int height, int fps) {
+        setStream(adaptive, height, fps, settings.kbps);
     }
 
     /** 只用于遥控页的低清预览：固定 360p / 30fps，不写入全局画面设置，不影响全屏画质。 */
@@ -507,8 +540,9 @@ final class RemoteClient {
             JSONObject o = new JSONObject();
             o.put("t", "stream");
             o.put("adaptive", preview ? false : settings.adaptive);
-            o.put("height", preview ? previewHeight : settings.height);
+            o.put("height", preview ? previewHeight : RemoteActivity.resolveHeight(settings.kbps, settings.height));
             o.put("fps", preview ? previewFps : settings.fps);
+            o.put("kbps", preview ? 0 : settings.kbps);
             o.put("preview", preview);
             android.util.Log.d("PCRemote", "stream preview=" + preview + " h=" + (preview ? previewHeight : settings.height) + " fps=" + (preview ? previewFps : settings.fps));
             sendJson(o);
@@ -524,8 +558,10 @@ final class RemoteClient {
         long now = System.currentTimeMillis();
         if (now < adaptCoolUntil) return;
         double ratio = actualFps / Math.max(1, settings.fps);
-        boolean bad = ratio < 0.60 || (rttMs > 0 && rttMs > 180);
-        boolean good = ratio >= 0.90 && (rttMs <= 0 || rttMs <= 90);
+        // 只有“网络侧证据”才降档：RTT 明显变差，或帧率腰斩且延迟已经偏高。
+        // 本机抓屏能力不足（例如软件 GDI 只有 ~12fps）不能当成网络差，否则会一路降到 360p15。
+        boolean bad = (rttMs > 0 && rttMs > 180) || (ratio < 0.45 && rttMs >= 60);
+        boolean good = rttMs > 0 && rttMs <= 90 && ratio >= 0.85;
         if (bad) {
             adaptDown++;
             adaptUp = 0;
@@ -537,7 +573,8 @@ final class RemoteClient {
             adaptUp = 0;
         }
         int next = settings.ladderIndex;
-        if (adaptDown >= 2 && settings.ladderIndex > 0) {
+        final int floor = 2; // 全屏自适应不落到 360p15/360p30，最低 540p30
+        if (adaptDown >= 2 && settings.ladderIndex > floor) {
             next = settings.ladderIndex - 1;
         } else if (adaptUp >= 5 && settings.ladderIndex < StreamSettings.LADDER.length - 1) {
             next = settings.ladderIndex + 1;

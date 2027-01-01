@@ -123,11 +123,10 @@ public class VersionsActivity extends BaseActivity implements ControlClient.List
         }));
         root.addView(bar);
 
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), Ui.dp(this, 32));
+        content = Ui.pageContent(this);
         scroll = Ui.scroll(this, content);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        Insets.applyPage(this, root, bar, null, content);
     }
 
     private LinearLayout.LayoutParams lpTop(int dp) {
@@ -350,7 +349,7 @@ public class VersionsActivity extends BaseActivity implements ControlClient.List
         if (!current.isEmpty() && (tag.equalsIgnoreCase(current) || version.equalsIgnoreCase(current))) {
             head.addView(tagPill(t("当前"), Ui.PRIMARY_CONTAINER, Ui.ON_PRIMARY_CONTAINER));
         } else if (!latest.isEmpty() && (tag.equalsIgnoreCase(latest) || version.equalsIgnoreCase(latest))) {
-            head.addView(tagPill(t("最新"), 0x33F2C46D, Ui.WARN));
+            head.addView(tagPill(t("最新"), Ui.WARN_SOFT, Ui.WARN));
         } else if (pre) {
             head.addView(tagPill(t("预发布"), Ui.SURFACE_3, Ui.MUTED));
         }
@@ -447,3 +446,5 @@ public class VersionsActivity extends BaseActivity implements ControlClient.List
         });
     }
 }
+
+

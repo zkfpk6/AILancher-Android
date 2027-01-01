@@ -27,6 +27,7 @@ final class Prefs {
     private static final String KEY_STREAM_HEIGHT = "stream_height";
     private static final String KEY_STREAM_FPS = "stream_fps";
     private static final String KEY_STREAM_LADDER = "stream_ladder";
+    private static final String KEY_STREAM_KBPS = "stream_kbps";
     private static final String KEY_LANGUAGE = "language";
     private static final String KEY_THEME = "theme_mode";
     private static final String KEY_ACCENT = "theme_accent";
@@ -135,7 +136,7 @@ final class Prefs {
     /* ------------------------------------------------------------ 手机侧画面参数（默认自适应 720p·30） */
 
     static boolean streamAdaptive(Context c) {
-        return sp(c).getBoolean(KEY_STREAM_ADAPTIVE, true);
+        return sp(c).getBoolean(KEY_STREAM_ADAPTIVE, false);
     }
 
     static int streamHeight(Context c) {
@@ -150,12 +151,17 @@ final class Prefs {
         return sp(c).getInt(KEY_STREAM_LADDER, 3);
     }
 
-    static void saveStream(Context c, boolean adaptive, int height, int fps, int ladder) {
+    static int streamKbps(Context c) {
+        return sp(c).getInt(KEY_STREAM_KBPS, 0);
+    }
+
+    static void saveStream(Context c, boolean adaptive, int height, int fps, int ladder, int kbps) {
         sp(c).edit()
                 .putBoolean(KEY_STREAM_ADAPTIVE, adaptive)
                 .putInt(KEY_STREAM_HEIGHT, height)
                 .putInt(KEY_STREAM_FPS, fps)
                 .putInt(KEY_STREAM_LADDER, ladder)
+                .putInt(KEY_STREAM_KBPS, kbps)
                 .apply();
     }
 
@@ -307,9 +313,11 @@ final class Prefs {
     }
 
     static void rename(Context c, String url, String name) {
+        String clean = Target.sanitizeHost(name);
+        if (clean.isEmpty()) return;
         List<Host> list = hosts(c);
         Host h = findHost(list, url);
-        if (h != null) { h.name = name; save(c, list); }
+        if (h != null) { h.name = clean; save(c, list); }
     }
 
     static void remove(Context c, String url) {

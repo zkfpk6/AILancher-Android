@@ -108,20 +108,55 @@ final class Target {
      * 只接受 Windows 端生成的配对链接：必须是 ailauncher 协议，且携带可解码的 16/32 字节访问密钥。
      * 普通网址、缺密钥的链接一律拒绝，避免扫码/粘贴把任意内容当成设备添加。
      */
+    /**
+     * 扫码/粘贴只接受当前正式配对链接：{@code ailauncher://p/<base64url>}，且包体必须是
+     * 16 字节密钥 + 至少一个 IPv4 端点。普通网址、空码、截断码、旧版 pair 链接一律拒绝。
+     */
     static boolean isPairing(String raw) {
-        Target t = parse(raw);
-        if (t == null) return false;
+        return pairingError(raw) == null;
+    }
+
+    /** 返回不适合作为配对码的具体原因；合法时返回 null。 */
+    static String pairingError(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "内容为空";
+        String s = raw.trim();
         try {
-            Uri u = Uri.parse(raw.trim());
+            Uri u = Uri.parse(s);
             String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
-            if (!"ailauncher".equals(scheme)) return false;
+            if (!"ailauncher".equals(scheme)) return "不是 AILancher 配对码";
             String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
-            if ("open".equals(host)) return false;
+            if (!"p".equals(host)) return "旧版或不受支持的配对码";
+            if (u.getQuery() != null || u.getFragment() != null) return "配对码包含多余内容";
+            String path = u.getPath() == null ? "" : u.getPath();
+            String payload = path.startsWith("/") ? path.substring(1) : path;
+            if (payload.isEmpty()) return "配对码为空";
+            if (!payload.matches("[A-Za-z0-9_-]+")) return "配对码格式损坏";
+            Target t = parsePacked(s);
+            if (t == null) return "配对码已截断或版本不受支持";
             byte[] key = decodeCode(t.code);
-            return key != null && (key.length == 16 || key.length == 32);
+            if (key == null || key.length != 16) return "配对密钥长度不正确";
+            if (t.endpoints.isEmpty()) return "配对码没有可用地址";
+            return null;
         } catch (Exception e) {
-            return false;
+            return "配对码无法解析";
         }
+    }
+
+    /** 电脑名只接受真实主机名，过滤产品名/安装包名等占位值。 */
+    static String sanitizeHost(String raw) {
+        String h = raw == null ? "" : raw.trim();
+        if (h.isEmpty()) return "";
+        String low = h.toLowerCase(Locale.ROOT);
+        // 旧服务端/包装器可能把产品名连同版本写进 host，例如 “AILanucher 2.5.0”、
+        // “AILancher-PC”；这些都当占位名，不显示。
+        for (String bad : new String[]{"ailancher", "ailauncher", "ailanucher", "windows-pc", "windows", "localhost", "android"}) {
+            if (low.equals(bad)) return "";
+            if (low.startsWith(bad) && low.length() > bad.length()) {
+                char c = low.charAt(bad.length());
+                if (c == ' ' || c == '-' || c == '_' || c == '.' || c == '/' || c == '(') return "";
+            }
+        }
+        return h;
     }
 
     private static Target parseAilauncher(String s) {

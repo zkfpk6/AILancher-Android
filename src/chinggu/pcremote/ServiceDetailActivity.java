@@ -160,12 +160,11 @@ public class ServiceDetailActivity extends BaseActivity implements ControlClient
         }));
         root.addView(bar);
 
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), Ui.dp(this, 32));
+        content = Ui.pageContent(this);
         scroll = Ui.scroll(this, content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        Insets.applyPage(this, root, bar, null, content);
     }
 
     private void loadDetail() {
@@ -295,7 +294,7 @@ public class ServiceDetailActivity extends BaseActivity implements ControlClient
         boolean installing = u != null && u.optBoolean("installing", false);
         if (available) {
             TextView pill = Ui.centered(this, t("有更新"), 10.5f, Ui.WARN, true);
-            pill.setBackground(Ui.pill(this, 0x33F2C46D, 0));
+            pill.setBackground(Ui.pill(this, Ui.WARN_SOFT, 0));
             pill.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
             uh.addView(pill);
         }
@@ -919,3 +918,4 @@ public class ServiceDetailActivity extends BaseActivity implements ControlClient
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }
+

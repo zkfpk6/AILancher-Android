@@ -166,10 +166,10 @@ public class ServiceLogActivity extends BaseActivity implements ControlClient.Li
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         scroll = new ScrollView(this);
-        scroll.setBackground(Ui.round(this, 0xFF0C0D12, 16, 0, 0));
+        scroll.setBackground(Ui.round(this, Ui.SURFACE_2, Ui.R16, Ui.DIVIDER, 1f));
         scroll.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
         logView = new TextView(this);
-        logView.setTextColor(0xFFC9C7D1);
+        logView.setTextColor(Ui.MONO_COLOR);
         logView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -206,6 +206,7 @@ public class ServiceLogActivity extends BaseActivity implements ControlClient.Li
         foot.setVisibility(follow ? View.GONE : View.VISIBLE);
         footRow = foot;
         wrap.addView(foot);
+        Insets.applyPage(this, root, bar, null, wrap);
     }
 
     private boolean isAtBottom() {

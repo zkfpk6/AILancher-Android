@@ -70,6 +70,17 @@ final class I18n {
         put("二维码不是有效的配对链接", "Not a valid pairing link");
         put("不是 AILancher 配对二维码，请扫 Windows 远程页上的配对码", "Not an AILancher pairing QR code. Scan the code on the Windows Remote page.");
         put("不是 AILancher 配对链接，请从 Windows 远程页复制", "Not an AILancher pairing link. Copy it from the Windows Remote page.");
+        put("配对码无效", "Invalid pairing code");
+        put("内容为空", "Empty content");
+        put("不是 AILancher 配对码", "Not an AILancher pairing code");
+        put("旧版或不受支持的配对码", "Old or unsupported pairing code");
+        put("配对码包含多余内容", "Pairing code contains extra content");
+        put("配对码为空", "Pairing code is empty");
+        put("配对码格式损坏", "Pairing code is malformed");
+        put("配对码已截断或版本不受支持", "Pairing code is truncated or unsupported");
+        put("配对密钥长度不正确", "Pairing key has the wrong length");
+        put("配对码没有可用地址", "Pairing code has no usable address");
+        put("配对码无法解析", "Pairing code cannot be parsed");
         put("地址无效", "Invalid address");
         put("删除这台设备", "Remove device");
         put("当前地址", "Current address");
@@ -84,6 +95,7 @@ final class I18n {
         put("没有有效的配对链接", "Invalid pairing link");
         put("远程画面", "Remote display");
         put("自适应", "Adaptive");
+        put("固定", "Fixed");
         put("按实时帧率自动升降档", "Adjusts with live frame rate");
         put("分辨率（16:9）", "Resolution (16:9)");
         put("帧率", "Frame rate");
@@ -313,7 +325,7 @@ final class I18n {
         put("外观", "Appearance");
         put("主题", "Theme");
         put("配色", "Accent color");
-        put("跟随系统", "Follow system");
+        put("跟随系统", "System");
         put("浅色", "Light");
         put("深色", "Dark");
         put("紫", "Purple");
@@ -353,7 +365,7 @@ final class I18n {
         put("活动时间", "Active time");
         put("核", "cores");
         put("端口", "Port");
-        put("读取设置", "Read settings");
+        put("读取设置", "Load");
         put("天", "d");
         put("小时", "h");
         put("分", "m");
@@ -414,6 +426,14 @@ final class I18n {
         put("按同网段和延迟自动选最优", "Picks the best endpoint by subnet and latency");
         put("使用中", "In use");
         put("未探测到", "Not probed");
+        put("不可达 · 重试", "Unreachable · Retry");
+        put("检查更新中…", "Checking…");
+        put("更新到", "Update to");
+        put("下载中…", "Downloading…");
+        put("安装中…", "Installing…");
+        put("重启中…", "Restarting…");
+        put("已是最新", "Up to date");
+        put("检查失败，点此重试", "Check failed, tap to retry");
         put("正在重新连接…", "Reconnecting…");
         put("Windows 本体", "Windows app");
         put("与 Windows「关于」共用同一更新源", "Shares the same update source as About on Windows");
@@ -435,6 +455,15 @@ final class I18n {
         put("检查 Windows 版本", "Check Windows version");
         put("尚未连接 Windows", "Not connected to Windows");
         put("操作失败", "Action failed");
+        // v2.6.0 概览首屏（进入桌面大卡 / 运行中服务 / 释放内存主操作）
+        put("在线", "Online");
+        put("进入桌面", "Open desktop");
+        put("没有运行中的服务", "No running services");
+        put("去服务页启动", "Start from Services");
+        put("另有 ", "Plus ");
+        put(" 个运行中，查看全部 ›", " more running · view all ›");
+        put("更多", "More");
+        put("释放内存", "Free memory");
     }
 
     private static boolean en;
@@ -468,6 +497,7 @@ final class I18n {
         return e == null ? zh : e;
     }
 }
+
 
 
 

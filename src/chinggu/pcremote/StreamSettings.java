@@ -9,7 +9,7 @@ import android.content.Context;
  * 模式：自适应（默认）或固定。自适应时由手机根据实测帧率和延迟在阶梯里升降档。
  */
 final class StreamSettings {
-    static final int[] FPS_OPTIONS = {15, 30, 45, 60};
+    static final int[] FPS_OPTIONS = {15, 30, 45, 60, 90, 120, 144};
     static final int[] HEIGHT_OPTIONS = {360, 540, 720, 1080};
     static final String[] HEIGHT_LABELS = {"360p", "540p", "720p", "1080p"};
     static final int DEFAULT_HEIGHT = 720;
@@ -33,6 +33,8 @@ final class StreamSettings {
     int height;
     int fps;
     int ladderIndex;
+    /** 目标码率上限（kbps）；0 = 不由手机侧限制，按分辨率给固定 JPEG 质量。 */
+    int kbps;
 
     private StreamSettings() {}
 
@@ -42,6 +44,7 @@ final class StreamSettings {
         s.height = normalizeHeight(Prefs.streamHeight(c));
         s.fps = normalizeFps(Prefs.streamFps(c));
         s.ladderIndex = Prefs.streamLadder(c);
+        s.kbps = Prefs.streamKbps(c);
         if (s.ladderIndex < 0 || s.ladderIndex >= LADDER.length) {
             s.ladderIndex = nearestLadder(s.height, s.fps);
         }
@@ -53,7 +56,7 @@ final class StreamSettings {
     }
 
     void save(Context c) {
-        Prefs.saveStream(c, adaptive, height, fps, ladderIndex);
+        Prefs.saveStream(c, adaptive, height, fps, ladderIndex, kbps);
     }
 
     void applyLadder() {
@@ -101,17 +104,17 @@ final class StreamSettings {
         return height * 16 / 9;
     }
 
-    /** 底部按键条上的短标签：自适应只写“自适应”，固定写“720p·30”。 */
-    String badge() {
-        if (adaptive) return "自适应";
-        return height + "p·" + fps;
+    /** 底部按键条上的短标签：自适应只写“自适应/Adaptive”，固定写“720p·30”。 */
+    String badge(Context c) {
+        if (adaptive) return I18n.t(c, "自适应");
+        return RemoteActivity.resolveHeight(kbps, height) + "p·" + fps;
     }
 
     /** 对话框/详情里的完整描述。 */
-    String summary() {
-        if (adaptive) {
-            return "自适应 · " + height + "p·" + fps + " fps（" + widthFor(height) + "×" + height + "）";
-        }
-        return "固定 · " + height + "p·" + fps + " fps（" + widthFor(height) + "×" + height + "）";
+    String summary(Context c) {
+        String mode = I18n.t(c, adaptive ? "自适应" : "固定");
+        int realH = RemoteActivity.resolveHeight(kbps, height);
+        return mode + " · " + realH + "p · " + fps + " fps" + (kbps > 0 ? " · " + (kbps / 1000.0) + "Mbps" : "")
+                + "（" + widthFor(realH) + "×" + realH + "）";
     }
 }

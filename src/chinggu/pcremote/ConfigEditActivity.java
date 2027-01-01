@@ -85,9 +85,7 @@ public class ConfigEditActivity extends BaseActivity implements ControlClient.Li
         bar.addView(col, clp);
         root.addView(bar);
 
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), Ui.dp(this, 28));
+        LinearLayout content = Ui.pageContent(this);
 
         LinearLayout card = Ui.card(this);
         TextView pl = Ui.sectionLabel(this, t("路径（只读）"));
@@ -134,6 +132,7 @@ public class ConfigEditActivity extends BaseActivity implements ControlClient.Li
         ScrollView scroll = Ui.scroll(this, content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        Insets.applyPage(this, root, bar, null, content);
     }
 
     private void load() {

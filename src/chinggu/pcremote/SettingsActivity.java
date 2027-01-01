@@ -44,6 +44,7 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
     private TextView topSub;
     private View topDot;
     private boolean probing;
+    private LinearLayout probeButton;
     private boolean autoProbed;
     private boolean wasReady;
     private int restoreScrollY = -1;
@@ -65,8 +66,8 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         I18n.apply(this);
         Theme.sync(this);
         target = Target.parse(getIntent().getStringExtra(EXTRA_URL));
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.BG);
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
         getWindow().setBackgroundDrawable(new ColorDrawable(Ui.BG));
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         buildShell();
@@ -83,38 +84,32 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
     private void applyAppearance(final Runnable change) {
         final int y = scroll == null ? 0 : scroll.getScrollY();
         View contentRoot = getWindow().getDecorView().findViewById(android.R.id.content);
-        Bitmap before = captureView(contentRoot);
+        final int oldBg = Ui.BG;
         change.run();
         Theme.apply(this);
         Theme.adopt(this);
         restoreScrollY = y;
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.BG);
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
         // 只改 root 背景不够：淡入时 decor 的 alpha=0 会先露出 Window 默认黑底。
         getWindow().setBackgroundDrawable(new ColorDrawable(Ui.BG));
         Theme.systemBars(this);
         buildShell();
         renderAll();
-        crossFade(contentRoot, before);
+        crossFade(contentRoot, oldBg);
     }
 
-    /** 旧页截图盖在新页上淡出：新页先完整画好，过渡期间任何一帧都不会露出窗口底色。 */
-    private void crossFade(View contentRoot, Bitmap before) {
-        if (before == null || !(contentRoot instanceof ViewGroup)) {
-            if (before != null) before.recycle();
-            return;
-        }
-        ImageView overlay = new ImageView(this);
-        overlay.setImageBitmap(before);
-        overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+    /** 用切换前的纯色盖住新页再淡出：截图在部分 GPU 上可能整张黑，反而造成黑闪。 */
+    private void crossFade(View contentRoot, int oldBg) {
+        if (!(contentRoot instanceof ViewGroup)) return;
+        View overlay = new View(this);
+        overlay.setBackgroundColor(oldBg);
         ((ViewGroup) contentRoot).addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         overlay.animate().alpha(0f).setDuration(180).withEndAction(new Runnable() {
             @Override public void run() {
                 ViewGroup parent = (ViewGroup) overlay.getParent();
                 if (parent != null) parent.removeView(overlay);
-                overlay.setImageDrawable(null);
-                before.recycle();
             }
         }).start();
     }
@@ -166,7 +161,7 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         }));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(Ui.title(this, t("设置"), 21, Ui.TEXT));
+        col.addView(Ui.title(this, t("设置"), Ui.FS_H1, Ui.TEXT));
         LinearLayout subRow = Ui.row(this);
         topDot = new View(this);
         topDot.setBackground(Ui.circle(this, Ui.FAINT, 0));
@@ -182,12 +177,11 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         bar.addView(col, clp);
         root.addView(bar);
 
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), Ui.dp(this, 32));
+        content = Ui.pageContent(this);
         scroll = Ui.scroll(this, content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        Insets.applyPage(this, root, bar, null, content);
     }
 
     private void renderAll() {
@@ -205,8 +199,6 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         addAppearanceCard();
         addSection(t("更新配置"));
         addSyncCard();
-        addSection(t("Windows 本体"));
-        addWindowsUpdateCard();
         addSection(t("关于"));
         addAboutCard();
         updateHeader();
@@ -216,11 +208,11 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
     }
 
     private void addSection(String s) {
-        TextView tv = Ui.sectionLabel(this, s);
+        TextView tv = Ui.sectionHeader(this, s);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, 18);
-        lp.bottomMargin = Ui.dp(this, 8);
+        lp.topMargin = Ui.dp(this, Ui.S24);
+        lp.bottomMargin = Ui.dp(this, Ui.S12);
         content.addView(tv, lp);
     }
 
@@ -258,7 +250,7 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
             status.addView(lat);
         }
         c.addView(status);
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
 
         String manual = EndpointSelector.manualOverride();
         String active = client == null ? "" : client.currentEndpoint();
@@ -292,7 +284,7 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         } else {
             for (final EndpointSelector.Pick p : picks) {
                 boolean selected = !autoSelected && p.endpoint.label().equals(manual);
-                String sub = p.latencyMs < 0 ? t("未探测到")
+                String sub = p.latencyMs < 0 ? t("不可达 · 重试")
                         : (p.sameSubnet ? t("同网段") : t("直连"));
                 if (p.endpoint.label().equals(active)) sub = t("使用中") + (p.latencyMs >= 0 ? " · " + sub : "");
                 c.addView(endpointRow(p.endpoint.label(), sub, selected, p.latencyMs, false,
@@ -304,13 +296,16 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         if (target.endpoints.isEmpty()) {
             c.addView(plainRow(t("链接里没有可用地址"), null, null));
         }
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         LinearLayout row = Ui.row(this);
         row.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
-        row.addView(Ui.button(this, R.drawable.ic_refresh, probing ? t("测速中…") : t("测速"), Ui.BTN_TONAL,
+        probeButton = Ui.button(this, R.drawable.ic_refresh, probing ? t("测速中…") : t("测速"), Ui.BTN_TONAL,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { probeEndpoints(); }
-                }), new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
+                });
+        probeButton.setEnabled(!probing);
+        probeButton.setAlpha(probing ? 0.65f : 1f);
+        row.addView(probeButton, new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1f));
         row.addView(Ui.hspace(this, 8));
         row.addView(Ui.compact(Ui.button(this, R.drawable.ic_download, t("读取设置"), Ui.BTN_OUTLINED,
                 new View.OnClickListener() {
@@ -348,28 +343,32 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         tv.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(tv);
         TextView sv = Ui.text(this, sub, 10.5f, Ui.MUTED, false);
-        sv.setSingleLine(true);
+        sv.setMaxLines(2);
+        sv.setEllipsize(TextUtils.TruncateAt.END);
         sv.setPadding(0, Ui.dp(this, 3), 0, 0);
         col.addView(sv);
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView lat = Ui.text(this, latency >= 0 ? latency + " ms" : (auto ? t("自动") : "—"),
                 12, latencyColor(latency), true);
+        lat.setPadding(Ui.dp(this, 8), 0, 0, 0);
         row.addView(lat);
         if (selected) {
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18));
             ilp.leftMargin = Ui.dp(this, 8);
             row.addView(Ui.icon(this, R.drawable.ic_check, 18, Ui.PRIMARY), ilp);
         }
-        Ui.press(row, Ui.round(this, Color.TRANSPARENT, 16, selected ? Ui.PRIMARY : 0, selected ? 1.4f : 0));
+        Ui.press(row, Ui.round(this, selected ? Ui.tint(Ui.PRIMARY, 0x24) : Color.TRANSPARENT,
+                16, selected ? Ui.PRIMARY : 0, selected ? 1.4f : 0));
         row.setOnClickListener(click);
         return row;
     }
 
     private int latencyColor(long latency) {
         if (latency < 0) return Ui.FAINT;
-        if (latency <= 40) return Ui.OK;
-        if (latency <= 100) return Ui.WARN;
+        if (latency < 30) return Ui.OK;
+        if (latency < 80) return Ui.WARN;
+        if (latency <= 150) return Ui.SLOW;
         return Ui.DANGER;
     }
 
@@ -377,9 +376,7 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         EndpointSelector.clearManual();
         if (client != null) client.switchEndpoint("");
         toast(t("已切换为自动选择"));
-        ui.postDelayed(new Runnable() {
-            @Override public void run() { renderAll(); }
-        }, 1200);
+        renderAll();
     }
 
     private void addStreamCard() {
@@ -443,7 +440,7 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
             fpsRow.addView(chip, lp);
         }
         fpsWrap.addView(fpsRow);
-        TextView sum = Ui.text(this, s.summary(), 11.5f, Ui.FAINT, false);
+        TextView sum = Ui.text(this, s.summary(this), 11.5f, Ui.FAINT, false);
         sum.setPadding(0, Ui.dp(this, 10), 0, 0);
         fpsWrap.addView(sum);
         c.addView(fpsWrap);
@@ -489,14 +486,12 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
             trow.addView(chip, lp);
         }
         c.addView(trow);
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
 
         LinearLayout arow = Ui.row(this);
         arow.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
         boolean dark = Theme.isDark(this);
-        int[] swatches = dark
-                ? new int[]{0xFFD0BCFF, 0xFFA8C7FA, 0xFF9BD5A6, 0xFFF2C46D}
-                : new int[]{0xFF6750A4, 0xFF0B57D0, 0xFF2E6B3E, 0xFF8A5A00};
+        int[] swatches = Theme.accentSwatches(dark);
         int current = Prefs.accent(this);
         for (int i = 0; i < swatches.length; i++) {
             final int idx = i;
@@ -504,7 +499,7 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
             dot.setClickable(true);
             View ring = new View(this);
             if (i == current) {
-                ring.setBackground(Ui.circle(this, 0x00000000, Ui.PRIMARY));
+                ring.setBackground(Ui.circle(this, Color.TRANSPARENT, Ui.PRIMARY));
                 dot.addView(ring, new FrameLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44), Gravity.CENTER));
             }
             View fill = new View(this);
@@ -540,7 +535,7 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
                         renderAll();
                     }
                 }));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
 
         LinearLayout tokenBox = new LinearLayout(this);
         tokenBox.setOrientation(LinearLayout.VERTICAL);
@@ -577,7 +572,7 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
                 renderAll();
             }
         }));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         LinearLayout mir = new LinearLayout(this);
         mir.setOrientation(LinearLayout.VERTICAL);
         mir.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
@@ -793,28 +788,28 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         ver.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         c.addView(ver);
 
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         c.addView(infoRow(t("版本号"), UpdateChecker.currentVersion(this) + " (" + versionCode() + ")"));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         c.addView(infoRow(t("包名"), getPackageName()));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         c.addView(infoRow(t("安装时间"), installTime()));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         c.addView(infoRow(t("安装包大小"), apkSize()));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         c.addView(infoRow(t("更新源"), t("GitHub Releases（APK / zip）")));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         c.addView(infoRow(t("连接方式"), t("局域网或虚拟局域网直连，同网段优先")));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         c.addView(infoRow(t("传输"), t("WebSocket + 端到端加密，低清预览只读")));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         c.addView(switchRow(t("自动检查更新"), null, Prefs.autoCheckUpdate(this), new Ui.OnToggle() {
             @Override public void onToggle(boolean checked) {
                 Prefs.setAutoCheckUpdate(SettingsActivity.this, checked);
                 renderAll();
             }
         }));
-        c.addView(Ui.divider(this));
+        c.addView(Ui.listDivider(this));
         LinearLayout upd = new LinearLayout(this);
         upd.setOrientation(LinearLayout.VERTICAL);
         upd.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
@@ -845,15 +840,15 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         links.addView(linkRow(R.drawable.ic_remote, t("Windows 端 AILancher"),
                 t("被控端：先装 Windows 并开启远程控制"),
                 "https://github.com/zkfpk6/AILancher/releases/latest"));
-        links.addView(Ui.divider(this));
+        links.addView(Ui.listDivider(this));
         links.addView(linkRow(R.drawable.ic_cloud, t("Android 仓库"),
                 "github.com/zkfpk6/AILancher-Android",
                 "https://github.com/zkfpk6/AILancher-Android"));
-        links.addView(Ui.divider(this));
+        links.addView(Ui.listDivider(this));
         links.addView(linkRow(R.drawable.ic_download, t("发布页"),
                 t("历史版本与更新说明"),
                 "https://github.com/zkfpk6/AILancher-Android/releases"));
-        links.addView(Ui.divider(this));
+        links.addView(Ui.listDivider(this));
         links.addView(linkRow(R.drawable.ic_terminal, t("问题反馈"),
                 "github.com/zkfpk6/AILancher-Android/issues",
                 "https://github.com/zkfpk6/AILancher-Android/issues"));
@@ -863,11 +858,11 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         help.addView(linkRow(R.drawable.ic_info, t("使用说明"),
                 t("配对、连接、服务与远程控制"),
                 "https://github.com/zkfpk6/AILancher-Android/blob/main/README.md"));
-        help.addView(Ui.divider(this));
+        help.addView(Ui.listDivider(this));
         help.addView(linkRow(R.drawable.ic_folder, t("文档索引"),
                 "docs/00_索引.md",
                 "https://github.com/zkfpk6/AILancher-Android/blob/main/docs/00_索引.md"));
-        help.addView(Ui.divider(this));
+        help.addView(Ui.listDivider(this));
         help.addView(Ui.listRow(this, R.drawable.ic_copy, t("复制诊断信息"),
                 t("版本、系统、连接地址，反馈时用"), null, false,
                 new View.OnClickListener() {
@@ -975,7 +970,11 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
     private void probeEndpoints() {
         if (target == null || probing) return;
         probing = true;
-        renderAll();
+        // 只更新按钮状态，不重建整页：旧实现一进来就 renderAll，正在测速的列表会闪一下并回到顶部。
+        if (probeButton != null) {
+            probeButton.setEnabled(false);
+            probeButton.setAlpha(0.65f);
+        }
         Thread th = new Thread(new Runnable() {
             @Override public void run() {
                 final List<EndpointSelector.Pick> res = EndpointSelector.probeAll(SettingsActivity.this, target);
@@ -994,12 +993,11 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
 
     private void manualSwitch(String endpoint) {
         if (TextUtils.isEmpty(endpoint)) return;
+        EndpointSelector.setManual(endpoint);
         if (client != null) client.switchEndpoint(endpoint);
-        else EndpointSelector.setManual(endpoint);
         toast(t("已切换到 ") + endpoint);
-        ui.postDelayed(new Runnable() {
-            @Override public void run() { renderAll(); }
-        }, 1200);
+        // 立即重画选中态，不等重连回来：否则用户只看到 toast，列表还是旧勾选。
+        renderAll();
     }
 
     private void switchLang(String lang) {
@@ -1163,4 +1161,6 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }
+
+
 

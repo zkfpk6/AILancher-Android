@@ -173,6 +173,7 @@ public class MainActivity extends BaseActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(page, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Insets.applyPage(this, page, null, null, col);
     }
 
     private void showPaste() {
@@ -209,8 +210,9 @@ public class MainActivity extends BaseActivity {
             @Override public void onClick(View v) {
                 String raw = link.getText() == null ? "" : link.getText().toString().trim();
                 String url = normalize(raw, "");
-                if (!Target.isPairing(url)) {
-                    toast(t("不是 AILancher 配对链接，请从 Windows 远程页复制"));
+                String bad = Target.pairingError(url);
+                if (bad != null) {
+                    toast(t("配对码无效") + "：" + t(bad));
                     return;
                 }
                 d.dismiss();
@@ -273,7 +275,7 @@ public class MainActivity extends BaseActivity {
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, 28));
+        col.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, Ui.S24));
         scroll.addView(col, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -326,18 +328,16 @@ public class MainActivity extends BaseActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         root.addView(page, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        Insets.applyPage(this, page, bar, null, col);
     }
 
     private String deviceName(Prefs.Host h, Target t) {
         String name = h == null || h.name == null ? "" : h.name.trim();
-        if (name.isEmpty()
-                || name.matches("\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?")
-                || "AILancher".equalsIgnoreCase(name)
-                || "AILanucher".equalsIgnoreCase(name)
-                || "Windows-PC".equalsIgnoreCase(name)) {
+        if (name.isEmpty() || name.matches("\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?")) {
             return t == null ? "Windows" : t.display;
         }
-        return name;
+        String clean = Target.sanitizeHost(name);
+        return clean.isEmpty() ? (t == null ? "Windows" : t.display) : clean;
     }
 
     private View hostCard(final Prefs.Host h, final Target t) {

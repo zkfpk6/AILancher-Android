@@ -1,34 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Material 3 深色基线（与 Windows 端 GPUI 主题色板对齐） -->
+    <!-- 深色基线：与 Ui/Theme 的深色 token 对齐。页面颜色仍由 Theme.apply 决定。 -->
     <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#101116</item>
-        <item name="android:colorBackground">#101116</item>
-        <item name="android:colorAccent">#CFBCFF</item>
-        <item name="android:textColorPrimary">#E6E0E9</item>
-        <item name="android:textColorSecondary">#B9B4C0</item>
-        <item name="android:textColorHint">#827D89</item>
-        <item name="android:statusBarColor">#101116</item>
-        <item name="android:navigationBarColor">#101116</item>
+        <item name="android:windowBackground">#0E1110</item>
+        <item name="android:colorBackground">#0E1110</item>
+        <item name="android:colorAccent">#9BD5A6</item>
+        <item name="android:textColorPrimary">#E8EFE9</item>
+        <item name="android:textColorSecondary">#C3CCC4</item>
+        <item name="android:textColorHint">#93A098</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <!-- 启动窗口由 Activity 自己按当前主题绘制；不要再让系统先画一层清单主题底色。 -->
         <item name="android:windowDisablePreview">true</item>
     </style>
     <!-- 深/浅两套主题只差窗口底色和系统栏图标；页面内容色仍由 Theme.apply 决定。 -->
     <style name="AppTheme.Dark" parent="AppTheme">
-        <item name="android:windowBackground">#101116</item>
-        <item name="android:colorBackground">#101116</item>
-        <item name="android:statusBarColor">#101116</item>
-        <item name="android:navigationBarColor">#101116</item>
+        <item name="android:windowBackground">#0E1110</item>
+        <item name="android:colorBackground">#0E1110</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
     <style name="AppTheme.Light" parent="AppTheme">
-        <item name="android:windowBackground">#F7F4FB</item>
-        <item name="android:colorBackground">#F7F4FB</item>
-        <item name="android:statusBarColor">#F7F4FB</item>
-        <item name="android:navigationBarColor">#F7F4FB</item>
+        <item name="android:windowBackground">#F4F7F4</item>
+        <item name="android:colorBackground">#F4F7F4</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
     <style name="ScanTheme" parent="AppTheme">
         <item name="android:windowFullscreen">true</item>

@@ -124,8 +124,11 @@ final class EndpointSelector {
                     markCurrent(p);
                     return p;
                 }
+                // 手动选的地址即使暂时不可达也保持选中，页面显示“不可达 · 重试”；
+                // 不能偷偷清掉覆盖退回自动，否则用户会看到“假切换”。
+                markCurrent(p);
+                return p;
             }
-            manualOverride = "";
         }
 
         List<Pick> all = probeAll(ctx, target);

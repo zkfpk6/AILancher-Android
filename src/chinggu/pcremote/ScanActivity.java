@@ -439,6 +439,16 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
 
     private void finishWith(final String text) {
         if (finished) return;
+        final String bad = Target.pairingError(text);
+        if (bad != null) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    toast("不是有效的配对码：" + bad);
+                    if (status != null) status.setText("只接受 Windows 远程页的配对码（ailauncher://p/…），请重新对准二维码");
+                }
+            });
+            return;
+        }
         finished = true;
         runOnUiThread(new Runnable() {
             @Override
@@ -488,6 +498,8 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
 
     @SuppressWarnings("deprecation")
     private void hideSystemBars() {
+        // 先取 decorView 保证窗口已安装，否则在未 setContentView 前调用 getInsetsController() 会 NPE。
+        getWindow().getDecorView();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             android.view.WindowInsetsController c = getWindow().getInsetsController();
             if (c != null) {

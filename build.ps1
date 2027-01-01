@@ -4,13 +4,21 @@
 #   build\android\build（中间产物）  build\android\release（最终 APK）
 param(
     [string]$Toolchain = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android'),
-    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.5.0.apk'),
-    [string]$VersionName = '2.5.0',
-    [int]$VersionCode = 15,
+    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.6.0.apk'),
+    [string]$VersionName = '2.6.0',
+    [int]$VersionCode = 16,
     [string]$ZxingJar = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android\libs\zxing-core-3.5.3.jar')
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+# 开发前/构建前 UI 门禁：页面颜色必须走 token，裸 divider 直接拦截；五套调色板对比度必须达标。
+foreach ($gate in @('tools\ui_preflight.ps1', 'tools\ui_guard.ps1', 'tools\ui_contrast.ps1')) {
+    $gatePath = Join-Path $root $gate
+    if (Test-Path -LiteralPath $gatePath) {
+        & $gatePath
+        if ($LASTEXITCODE) { throw "UI gate failed: $gate" }
+    }
+}
 $jdk = (Get-ChildItem (Join-Path $Toolchain 'jdk') -Directory | Select-Object -First 1).FullName
 $bt = (Get-ChildItem (Join-Path $Toolchain 'build-tools') -Directory | Select-Object -First 1).FullName
 $androidJar = (Get-ChildItem (Join-Path $Toolchain 'platform-34') -Directory | Select-Object -First 1).FullName + '\android.jar'

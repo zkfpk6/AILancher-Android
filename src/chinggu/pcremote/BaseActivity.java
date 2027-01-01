@@ -18,5 +18,6 @@ public abstract class BaseActivity extends Activity {
     protected void onCreate(Bundle b) {
         Theme.applyWindow(this);
         super.onCreate(b);
+        Insets.enable(this);
     }
 }

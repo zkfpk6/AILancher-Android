@@ -16,6 +16,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -45,12 +46,16 @@ final class Ui {
     static int SURFACE_2 = 0xFF24252D;
     static int SURFACE_3 = 0xFF2E3039;
     static int SURFACE_4 = 0xFF383A44;
-    static int STROKE = 0xFF35363F;
-    static int OUTLINE = 0xFF8E909A;
-    static int OUTLINE_VAR = 0xFF45464F;
-    static int TEXT = 0xFFE7E1E9;
-    static int MUTED = 0xFFC6C3CD;
-    static int FAINT = 0xFF918F99;
+    static int DIVIDER = 0xFF3A443D;
+    static int CARD_BORDER = 0xFF3A443D;
+    static int CONTROL_BORDER = 0xFF5D6A60;
+    static int STROKE = DIVIDER;
+    static int OUTLINE = CONTROL_BORDER;
+    static int OUTLINE_VAR = DIVIDER;
+    static int TEXT = 0xFFE8EFE9;
+    static int MUTED = 0xFFC3CCC4;
+    static int FAINT = 0xFF93A098;
+    static int DISABLED_TEXT = 0xFF6B756D;
     static int PRIMARY = 0xFFD0BCFF;
     static int ACCENT = PRIMARY;
     static int ON_PRIMARY = 0xFF381E72;
@@ -67,9 +72,21 @@ final class Ui {
     static int ON_ERROR_CONTAINER = 0xFFFFDAD6;
     static int OK = 0xFF8CD8A3;
     static int WARN = 0xFFF2C46D;
+    static int SLOW = 0xFFF0A65C;
+    static int OK_SOFT = 0x228CD8A3;
+    static int WARN_SOFT = 0x22F2C46D;
+    static int DANGER_SOFT = 0x33F2B8B5;
+    static int INFO_SOFT = 0x33264B73;
     static int BLUE = 0xFFA8C7FA;
     static int ON_BLUE = 0xFF0A315F;
     static int MONO_COLOR = 0xFFD5CBE5;
+    /** 概览「进入桌面」大卡：深色板在所有主题下都保持同一块深色，避免浅色主题下变白失去主入口感。 */
+    static int HERO = 0xFF101413;
+    static int ON_HERO = 0xFFF1F5F1;
+    static int HERO_MUTED = 0xFFB9C6BC;
+    static int HERO_FAINT = 0xFF8E9A90;
+    static int HERO_OK_SOFT = 0x2E6FD08A;
+    static int ON_HERO_OK = 0xFFCFEFD6;
     /** 按压波纹颜色（浅色主题下用深色波纹，否则看不见）。 */
     static int RIPPLE_TINT = 0x38FFFFFF;
     /** 当前是否深色主题。 */
@@ -81,6 +98,30 @@ final class Ui {
     static final int BTN_TEXT = 3;
     static final int BTN_DANGER = 4;
 
+    // 间距、圆角、字号：页面只能引用这些 token，不再写裸数字。
+    static final int S4 = 4;
+    static final int S8 = 8;
+    static final int S12 = 12;
+    static final int S16 = 16;
+    static final int S20 = 20;
+    static final int S24 = 24;
+    static final int S32 = 32;
+    static final int S40 = 40;
+    static final int R8 = 8;
+    static final int R12 = 12;
+    static final int R16 = 16;
+    static final int R18 = 18;
+    static final int R20 = 20;
+    static final int R24 = 24;
+    static final int R_PILL = 999;
+    static final float FS_DISPLAY = 28f;
+    static final float FS_H1 = 22f;
+    static final float FS_H2 = 18f;
+    static final float FS_BODY = 15f;
+    static final float FS_BODY_S = 13f;
+    static final float FS_CAPTION = 11.5f;
+    static final float FS_BUTTON = 14f;
+
     interface OnNav { void onNav(String id); }
     interface OnToggle { void onToggle(boolean checked); }
 
@@ -89,6 +130,11 @@ final class Ui {
     static int dp(Context c, float v) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics()));
+    }
+
+    /** 取颜色 RGB 并套一个 alpha，用于状态胶囊/浅色底；不要在页面里手写掩码。 */
+    static int tint(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
     }
 
     static GradientDrawable round(Context c, int color, float radiusDp, int strokeColor, float strokeDp) {
@@ -175,20 +221,20 @@ final class Ui {
         b.setOrientation(LinearLayout.HORIZONTAL);
         b.setGravity(Gravity.CENTER);
         if (resOrZero != 0) {
-            ImageView iv = icon(c, resOrZero, 16, fg);
+            ImageView iv = icon(c, resOrZero, 18, fg);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(c, 18), dp(c, 18));
-            ilp.rightMargin = dp(c, 7);
+            ilp.rightMargin = dp(c, S8);
             b.addView(iv, ilp);
         }
-        TextView tv = text(c, label, 13.5f, fg, true);
+        TextView tv = text(c, label, FS_BUTTON, fg, true);
         tv.setSingleLine(true);
         tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         b.addView(tv);
-        if (kind == BTN_OUTLINED) press(b, round(c, Color.TRANSPARENT, 999, OUTLINE_VAR, 1f));
-        else press(b, round(c, bg, 999, 0, 0));
-        b.setPadding(dp(c, 16), 0, dp(c, 16), 0);
-        b.setMinimumHeight(dp(c, 42));
-        b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 42)));
+        if (kind == BTN_OUTLINED) press(b, round(c, Color.TRANSPARENT, R_PILL, CONTROL_BORDER, 1.2f));
+        else press(b, round(c, bg, R_PILL, 0, 0));
+        b.setPadding(dp(c, S16), 0, dp(c, S16), 0);
+        b.setMinimumHeight(dp(c, 44));
+        b.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 44)));
         b.setOnClickListener(click);
         return b;
     }
@@ -196,63 +242,103 @@ final class Ui {
     /** 把按钮压紧（窄屏三列并排时避免文字被省略成「硬件…」）。 */
     static LinearLayout compact(LinearLayout b) {
         Context c = b.getContext();
-        b.setPadding(dp(c, 6), 0, dp(c, 6), 0);
+        b.setPadding(dp(c, 8), 0, dp(c, 8), 0);
         for (int i = 0; i < b.getChildCount(); i++) {
             View ch = b.getChildAt(i);
             if (ch instanceof ImageView) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 15), dp(c, 15));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 16), dp(c, 16));
                 lp.rightMargin = dp(c, 4);
                 ch.setLayoutParams(lp);
             } else if (ch instanceof TextView) {
-                ((TextView) ch).setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                ((TextView) ch).setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             }
         }
         return b;
     }
 
     static TextView textButton(Context c, CharSequence label, View.OnClickListener click) {
-        TextView b = centered(c, label, 13.5f, PRIMARY, true);
-        press(b, round(c, Color.TRANSPARENT, 999, 0, 0));
-        b.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+        TextView b = centered(c, label, FS_BUTTON, PRIMARY, true);
+        press(b, round(c, Color.TRANSPARENT, R_PILL, 0, 0));
+        b.setPadding(dp(c, S16), 0, dp(c, S16), 0);
         b.setMinHeight(dp(c, 40));
         b.setOnClickListener(click);
         return b;
     }
 
-    /** M3 card：大圆角、surface container、无描边。 */
+    /** M3 card：R20、16 内边距、1px 可见描边。 */
     static LinearLayout card(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(c, SURFACE_1, 24, 0, 0));
-        l.setPadding(dp(c, 18), dp(c, 16), dp(c, 18), dp(c, 16));
+        l.setBackground(round(c, SURFACE, R18, 0, 0));
+        l.setPadding(dp(c, S16), dp(c, S16), dp(c, S16), dp(c, S16));
         return l;
     }
 
     static LinearLayout cardHigh(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(round(c, SURFACE_2, 22, 0, 0));
-        l.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
+        l.setBackground(round(c, SURFACE_2, R16, DIVIDER, 1f));
+        l.setPadding(dp(c, S16), dp(c, S12), dp(c, S16), dp(c, S12));
         return l;
     }
 
     static LinearLayout cardClickable(Context c, View.OnClickListener click) {
         LinearLayout l = card(c);
-        press(l, round(c, SURFACE_1, 24, 0, 0));
+        press(l, round(c, SURFACE, R18, 0, 0));
         l.setOnClickListener(click);
         return l;
     }
 
+    /** 卡片内部的小标签（12sp 主色，不是章节标题）。 */
     static TextView sectionLabel(Context c, CharSequence s) {
         TextView t = text(c, s, 12, PRIMARY, true);
         t.setLetterSpacing(0.04f);
         return t;
     }
 
+    /** 章节标题：15sp；章节之间的唯一标题样式（对齐 UU 的分区小标题，不抢页面主标题）。 */
+    static TextView sectionHeader(Context c, CharSequence s) {
+        return title(c, s, 15f, TEXT);
+    }
+
     static View divider(Context c) {
         View v = new View(c);
-        v.setBackgroundColor(STROKE);
-        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(c, 0.7f))));
+        v.setBackgroundColor(DIVIDER);
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 1)));
+        return v;
+    }
+
+    /** 列表行之间的 1dp 分割线：左右 16 内缩；行自身有内边距，不再加垂直外边距。 */
+    static View listDivider(Context c) {
+        View v = divider(c);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 1));
+        lp.leftMargin = dp(c, S16);
+        lp.rightMargin = dp(c, S16);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    /** 章节之间的 1dp 分割线：上下 24，不内缩。 */
+    static View sectionDivider(Context c) {
+        View v = divider(c);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 1));
+        lp.topMargin = dp(c, S24);
+        lp.bottomMargin = dp(c, S24);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    /** 卡片内部的分割线：左右 16 内缩，垂直间距交给行内边距。 */
+    static View cardDivider(Context c) {
+        View v = divider(c);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 1));
+        lp.leftMargin = dp(c, S16);
+        lp.rightMargin = dp(c, S16);
+        v.setLayoutParams(lp);
         return v;
     }
 
@@ -275,26 +361,34 @@ final class Ui {
         return r;
     }
 
+    /** 页面内容容器：水平 16、顶部 8、底部 24；底部安全区由 Insets 再叠加。 */
+    static LinearLayout pageContent(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(c, S16), dp(c, S8), dp(c, S16), dp(c, S24));
+        return l;
+    }
+
     /** 页面顶部栏：返回 + 标题/副标题 + 右侧操作。 */
     static LinearLayout topBar(Context c, String title, String subtitle, boolean back, View.OnClickListener backClick) {
         LinearLayout bar = row(c);
-        bar.setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 6));
+        bar.setPadding(dp(c, S8), dp(c, S8), dp(c, S8), dp(c, S8));
         if (back) bar.addView(iconButton(c, R.drawable.ic_back, TEXT, 44, backClick));
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView tv = title(c, title, 21, TEXT);
+        TextView tv = title(c, title, FS_H2, TEXT);
         tv.setSingleLine(true);
         tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(tv);
         if (subtitle != null && !subtitle.isEmpty()) {
-            TextView sub = text(c, subtitle, 11.5f, MUTED, false);
+            TextView sub = text(c, subtitle, FS_CAPTION, FAINT, false);
             sub.setSingleLine(true);
             sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
             sub.setPadding(0, dp(c, 3), 0, 0);
             col.addView(sub);
         }
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        clp.leftMargin = back ? dp(c, 4) : dp(c, 8);
+        clp.leftMargin = back ? dp(c, S4) : dp(c, S8);
         bar.addView(col, clp);
         return bar;
     }
@@ -304,44 +398,47 @@ final class Ui {
         LinearLayout r = row(c);
         r.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        r.setPadding(dp(c, 16), dp(c, 13), dp(c, 14), dp(c, 13));
-        r.setMinimumHeight(dp(c, 58));
+        r.setPadding(dp(c, S16), dp(c, S12), dp(c, S16), dp(c, S12));
+        r.setMinimumHeight(dp(c, 56));
         if (iconRes != 0) {
             FrameLayout ib = new FrameLayout(c);
-            ib.setBackground(circle(c, 0x22D0BCFF, 0));
-            ib.addView(icon(c, iconRes, 20, PRIMARY));
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(c, 38), dp(c, 38));
-            ilp.rightMargin = dp(c, 14);
+            ib.setBackground(circle(c, PRIMARY_CONTAINER, 0));
+            ib.addView(icon(c, iconRes, 20, ON_PRIMARY_CONTAINER));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36));
+            ilp.rightMargin = dp(c, S12);
             r.addView(ib, ilp);
         }
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView tv = text(c, title, 14.5f, TEXT, true);
+        TextView tv = text(c, title, FS_BODY, TEXT, true);
         col.addView(tv);
         if (subtitle != null && !subtitle.isEmpty()) {
-            TextView sub = text(c, subtitle, 12, MUTED, false);
+            TextView sub = text(c, subtitle, 12.5f, FAINT, false);
             sub.setPadding(0, dp(c, 3), 0, 0);
             col.addView(sub);
         }
         r.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (trailing != null && !trailing.isEmpty()) {
-            TextView t = text(c, trailing, 12.5f, MUTED, false);
-            t.setPadding(dp(c, 10), 0, dp(c, 4), 0);
+            TextView t = text(c, trailing, FS_BODY_S, MUTED, false);
+            t.setPadding(dp(c, S8), 0, dp(c, S4), 0);
             r.addView(t);
         }
         if (chevron) r.addView(icon(c, R.drawable.ic_chevron, 18, FAINT));
         if (click != null) {
-            press(r, round(c, Color.TRANSPARENT, 18, 0, 0));
+            press(r, round(c, Color.TRANSPARENT, R12, 0, 0));
             r.setOnClickListener(click);
         }
         return r;
     }
 
     static TextView chip(Context c, CharSequence label, boolean selected, View.OnClickListener click) {
-        TextView t = centered(c, label, 12.5f, selected ? ON_PRIMARY_CONTAINER : MUTED, selected);
-        if (selected) t.setBackground(ripple(round(c, PRIMARY_CONTAINER, 999, 0, 0)));
-        else t.setBackground(ripple(round(c, Color.TRANSPARENT, 999, OUTLINE_VAR, 1f)));
-        t.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        TextView t = centered(c, label, FS_BODY_S, selected ? ON_PRIMARY_CONTAINER : MUTED, selected);
+        if (selected) t.setBackground(ripple(round(c, PRIMARY_CONTAINER, R_PILL, 0, 0)));
+        else t.setBackground(ripple(round(c, Color.TRANSPARENT, R_PILL, CONTROL_BORDER, 1f)));
+        // 分段控件一行四枚时，1080p / 60 fps 很容易被折成两行；统一单行并收窄内边距。
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setPadding(dp(c, S8), 0, dp(c, S8), 0);
         t.setMinHeight(dp(c, 34));
         t.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 34)));
         t.setOnClickListener(click);
@@ -353,13 +450,13 @@ final class Ui {
         e.setHint(hint);
         e.setHintTextColor(FAINT);
         e.setTextColor(TEXT);
-        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, FS_BODY);
         e.setSingleLine(!multiline);
         e.setInputType(multiline
                 ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE)
                 : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS));
-        e.setBackground(round(c, SURFACE_2, 16, 0, 0));
-        e.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
+        e.setBackground(round(c, SURFACE_2, R12, CONTROL_BORDER, 1f));
+        e.setPadding(dp(c, S16), dp(c, S12), dp(c, S16), dp(c, S12));
         return e;
     }
 
@@ -390,23 +487,23 @@ final class Ui {
             super.onDraw(canvas);
             float w = getWidth(), h = getHeight(), cy = h / 2f;
             float tw = w, th = Ui.dp(getContext(), 32);
-            p.setColor(checked ? PRIMARY : SURFACE_4);
+            p.setColor(checked ? PRIMARY : SURFACE_3);
             canvas.drawRoundRect(new RectF(0, cy - th / 2f, tw, cy + th / 2f), th / 2f, th / 2f, p);
             if (!checked) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(Ui.dp(getContext(), 1.5f));
-                p.setColor(OUTLINE);
+                p.setColor(CONTROL_BORDER);
                 canvas.drawRoundRect(new RectF(Ui.dp(getContext(), 1), cy - th / 2f + 1, tw - Ui.dp(getContext(), 1), cy + th / 2f - 1), th / 2f, th / 2f, p);
                 p.setStyle(Paint.Style.FILL);
             }
             float r = Ui.dp(getContext(), checked ? 12 : 8);
             float cx = checked ? w - Ui.dp(getContext(), 16) : Ui.dp(getContext(), 16);
-            p.setColor(checked ? ON_PRIMARY : OUTLINE);
+            p.setColor(checked ? ON_PRIMARY : MUTED);
             canvas.drawCircle(cx, cy, r, p);
         }
     }
 
-    /** M3 线性进度条。 */
+    /** M3 线性进度条（6dp）。 */
     static final class Meter extends View {
         private float pct;
         private int color = PRIMARY;
@@ -414,7 +511,7 @@ final class Ui {
 
         Meter(Context c) {
             super(c);
-            setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 8)));
+            setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 6)));
         }
         void set(float pct, int color) {
             this.pct = Math.max(0f, Math.min(100f, pct));
@@ -439,35 +536,37 @@ final class Ui {
         }
     }
 
-    /** M3 bottom navigation bar（active pill + 图标 + 标签）。 */
+    /**
+     * 底栏（对齐 UU：白底、顶部 1px 分隔线、图标 24 + 标签 10.5、选中只换主色不加胶囊）。
+     *
+     * <p>底栏本身高度固定 56dp，导航栏安全区由外部容器以 padding 承担，
+     * 外部容器背景与底栏同色，所以手势条区域属于底栏，而不是一条空白带。</p>
+     */
     static LinearLayout bottomNav(Context c, String[] ids, String[] labels, int[] icons, String selected, final OnNav nav) {
         LinearLayout bar = new LinearLayout(c);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
-        bar.setBackgroundColor(SURFACE_1);
-        bar.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 8));
+        bar.setBackgroundColor(SURFACE);
+        bar.setMinimumHeight(dp(c, 56));
         for (int i = 0; i < ids.length; i++) {
             final String id = ids[i];
             boolean on = id.equals(selected);
             LinearLayout item = new LinearLayout(c);
             item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
             FrameLayout ind = new FrameLayout(c);
-            ind.setBackground(round(c, on ? PRIMARY_CONTAINER : 0x00000000, 999, 0, 0));
-            ind.addView(icon(c, icons[i], 21, on ? ON_PRIMARY_CONTAINER : MUTED));
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(c, 56), dp(c, 30));
-            item.addView(ind, ilp);
-            TextView lab = centered(c, labels[i], 11, on ? TEXT : MUTED, on);
+            ind.addView(icon(c, icons[i], 24, on ? PRIMARY : FAINT));
+            item.addView(ind, new LinearLayout.LayoutParams(dp(c, 48), dp(c, 26)));
+            TextView lab = centered(c, labels[i], 10.5f, on ? PRIMARY : FAINT, on);
             LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            llp.topMargin = dp(c, 4);
+            llp.topMargin = dp(c, 3);
             item.addView(lab, llp);
-            item.setPadding(0, dp(c, 2), 0, dp(c, 2));
-            press(item, round(c, Color.TRANSPARENT, 18, 0, 0));
+            press(item, round(c, Color.TRANSPARENT, R16, 0, 0));
             item.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { nav.onNav(id); }
             });
-            bar.addView(item, new LinearLayout.LayoutParams(0, dp(c, 62), 1f));
+            bar.addView(item, new LinearLayout.LayoutParams(0, dp(c, 56), 1f));
         }
         return bar;
     }
@@ -479,27 +578,27 @@ final class Ui {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout root = new LinearLayout(c);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(round(c, SURFACE_3, 28, 0, 0));
-        root.setPadding(dp(c, 24), dp(c, 22), dp(c, 24), dp(c, 16));
+        root.setBackground(round(c, SURFACE_3, R24, 0, 0));
+        root.setPadding(dp(c, S24), dp(c, S24), dp(c, S24), dp(c, S16));
         if (title != null && !title.isEmpty()) root.addView(title(c, title, 20, TEXT));
         if (body != null && !body.isEmpty()) {
-            TextView b = text(c, body, 14, MUTED, false);
-            b.setPadding(0, dp(c, 10), 0, dp(c, 6));
+            TextView b = text(c, body, FS_BODY, MUTED, false);
+            b.setPadding(0, dp(c, S12), 0, dp(c, S8));
             root.addView(b);
         }
         LinearLayout actions = row(c);
         actions.setGravity(Gravity.END);
-        actions.setPadding(0, dp(c, 12), 0, 0);
+        actions.setPadding(0, dp(c, S12), 0, 0);
         if (negative != null && !negative.isEmpty()) {
             actions.addView(textButton(c, negative, new View.OnClickListener() {
                 @Override public void onClick(View v) { d.dismiss(); }
             }));
         }
         if (positive != null && !positive.isEmpty()) {
-            TextView ok = centered(c, positive, 13.5f, ON_PRIMARY, true);
-            ok.setPadding(dp(c, 18), 0, dp(c, 18), 0);
-            ok.setMinHeight(dp(c, 40));
-            press(ok, round(c, PRIMARY, 999, 0, 0));
+            TextView ok = centered(c, positive, FS_BUTTON, ON_PRIMARY, true);
+            ok.setPadding(dp(c, S20), 0, dp(c, S20), 0);
+            ok.setMinHeight(dp(c, 44));
+            press(ok, round(c, PRIMARY, R_PILL, 0, 0));
             ok.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     d.dismiss();
@@ -507,8 +606,8 @@ final class Ui {
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 40));
-            lp.leftMargin = dp(c, 6);
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(c, 44));
+            lp.leftMargin = dp(c, S8);
             actions.addView(ok, lp);
         }
         root.addView(actions);
@@ -546,10 +645,13 @@ final class Ui {
         TextView t = text(c, value, 12.5f, MONO_COLOR, false);
         t.setTypeface(Typeface.MONOSPACE);
         t.setTextIsSelectable(true);
-        t.setBackground(round(c, SURFACE_2, 14, 0, 0));
-        t.setPadding(dp(c, 13), dp(c, 11), dp(c, 13), dp(c, 11));
+        t.setBackground(round(c, SURFACE_2, R12, DIVIDER, 1f));
+        t.setPadding(dp(c, S16), dp(c, S12), dp(c, S16), dp(c, S12));
         return t;
     }
+
+    /** 底部安全区占位标签：真实高度，滚到底把最后一项抬到系统栏上方，滚动中途又不遮内容。 */
+    static final String BOTTOM_SPACER_TAG = "ail_bottom_spacer";
 
     static ScrollView scroll(Context c, LinearLayout content) {
         ScrollView s = new ScrollView(c);
@@ -559,8 +661,20 @@ final class Ui {
         // 让滚动容器自身先拿焦点：避免页面首次打开时焦点落到内容里的 EditText，导致 ScrollView 自动滚到输入框位置。
         s.setFocusable(true);
         s.setFocusableInTouchMode(true);
-        s.addView(content, new ViewGroup.LayoutParams(
+        // 页面内容外面再包一层：末尾挂一个可调高度的安全区占位。ScrollView 的 padding 在
+        // clipToPadding=false 时不会限制滚动范围（内容仍能滚到系统栏下面），只有真实子视图高度才行。
+        LinearLayout wrap = new LinearLayout(c);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        View spacer = new View(c);
+        spacer.setTag(BOTTOM_SPACER_TAG);
+        wrap.addView(spacer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
+        s.addView(wrap, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return s;
     }
 }
+
+
+

@@ -79,11 +79,10 @@ public class HardwareActivity extends BaseActivity implements ControlClient.List
         }));
         root.addView(bar);
 
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), Ui.dp(this, 32));
+        content = Ui.pageContent(this);
         scroll = Ui.scroll(this, content);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        Insets.applyPage(this, root, bar, null, content);
     }
 
     private LinearLayout.LayoutParams lpTop(int dp) {
@@ -359,3 +358,4 @@ public class HardwareActivity extends BaseActivity implements ControlClient.List
         });
     }
 }
+
