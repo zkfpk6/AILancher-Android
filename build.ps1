@@ -4,9 +4,9 @@
 #   build\android\build（中间产物）  build\android\release（最终 APK）
 param(
     [string]$Toolchain = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android'),
-    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.6.0.apk'),
-    [string]$VersionName = '2.6.0',
-    [int]$VersionCode = 16,
+    [string]$Output = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\android\release\AILancher-Mobile-2.7.0.apk'),
+    [string]$VersionName = '2.7.0',
+    [int]$VersionCode = 17,
     [string]$ZxingJar = (Join-Path (Split-Path $PSScriptRoot -Parent) 'build\toolchain\android\libs\zxing-core-3.5.3.jar')
 )
 $ErrorActionPreference = 'Stop'

@@ -29,6 +29,7 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputConnectionWrapper;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -513,20 +514,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
 
     private void renderDisplay() {
         sheetBody.addView(sectionRow("帧率与画面"));
-        final int[] fpsSet = {30, 60, 90, 144};
-        int sel = 0;
-        for (int i = 0; i < fpsSet.length; i++) if (fpsSet[i] == nearestFps()) sel = i;
-        sheetBody.addView(segRow(new String[]{"30 帧", "60 帧", "90 帧", "144 帧"}, sel, 13f,
-                new SegPick() {
-                    @Override public void pick(int v) {
-                        stream.adaptive = false;
-                        stream.fps = fpsSet[v];
-                        stream.save(RemoteActivity.this);
-                        pushStream();
-                        renderSheet();
-                        toast("帧率：" + stream.fps + " fps（受被控端抓屏能力限制）");
-                    }
-                }));
+        sheetBody.addView(fpsTabs());
 
         sheetBody.addView(pad(Ui.dp(this, 14)));
         sheetBody.addView(segRow(new String[]{"预设画质", "自定义码率"}, displayTab, 13f,
@@ -566,20 +554,57 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         sheetBody.addView(pad(Ui.dp(this, 12)));
     }
 
+    /** 帧率：与 UU「帧率与画面」一致的全档位横向页签（15–144 帧，受控端抓屏能力限制）。 */
+    private View fpsTabs() {
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < StreamSettings.FPS_OPTIONS.length; i++) {
+            final int f = StreamSettings.FPS_OPTIONS[i];
+            boolean sel = f == stream.fps;
+            TextView chip = Ui.centered(this, f + " 帧", 12.5f,
+                    sel ? RemoteTheme.ON_PRIMARY_CONTAINER : RemoteTheme.MUTED, sel);
+            chip.setBackground(Ui.round(this,
+                    sel ? RemoteTheme.PRIMARY_CONTAINER : RemoteTheme.SURFACE_2, 999,
+                    sel ? RemoteTheme.PRIMARY : 0, sel ? 1.2f : 0));
+            chip.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+            chip.setSingleLine(true);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    stream.adaptive = false;
+                    stream.fps = f;
+                    stream.save(RemoteActivity.this);
+                    pushStream();
+                    renderSheet();
+                    toast("帧率：" + stream.fps + " fps（受被控端抓屏能力限制）");
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.leftMargin = Ui.dp(this, 8);
+            row.addView(chip, lp);
+        }
+        hs.addView(row, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return hs;
+    }
+
     private View presetRow() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        String[] names = {"自动", "高清", "超清", "原画"};
-        String[] subs = {"——", "8M", "14M", "30M"};
-        final int[] h = {-1, 720, 1080, 1080};
-        final int[] k = {0, 8000, 14000, 30000};
+        String[] names = {"自动", "省流", "高清", "超清", "原画"};
+        String[] subs = {"——", "3M", "8M", "14M", "30M"};
+        final int[] h = {-1, 540, 720, 1080, 1080};
+        final int[] k = {0, 3000, 8000, 14000, 30000};
         int selected = -1;
-        if (!stream.adaptive) {
-            if (stream.kbps == 30000) selected = 3;
-            else if (stream.kbps == 14000) selected = 2;
-            else if (stream.kbps == 8000) selected = 1;
-        } else {
+        if (stream.adaptive) {
             selected = 0;
+        } else {
+            if (stream.kbps == 30000) selected = 4;
+            else if (stream.kbps == 14000) selected = 3;
+            else if (stream.kbps == 8000) selected = 2;
+            else if (stream.kbps == 3000) selected = 1;
         }
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
@@ -894,14 +919,6 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
     }
 
     private interface SegPick { void pick(int v); }
-
-    private int nearestFps() {
-        int f = stream == null ? 60 : stream.fps;
-        if (f >= 120) return 144;
-        if (f >= 75) return 90;
-        if (f >= 45) return 60;
-        return 30;
-    }
 
     private String estimateText() {
         int kb = stream.adaptive ? 8000 : stream.kbps;

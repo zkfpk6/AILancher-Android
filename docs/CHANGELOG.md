@@ -1,43 +1,29 @@
 # AILancher-Android 更新日志（仅保留最新版本）
 
-> 规则：本地只保留最新版本的更新日志与发布说明（当前 v2.6.0）；新版本发布时同步更新本文件、`docs/versions/v<版本>.md`、`build.ps1` 版本号与 README，并清理旧版本文档与旧 APK。
+> 规则：本地只保留最新版本的更新日志与发布说明（当前 v2.7.0）；新版本发布时同步更新本文件、`docs/versions/v<版本>.md`、`build.ps1` 版本号与 README，并清理旧版本文档与旧 APK。
 
-## v2.6.0（2027-01-01）
+## v2.7.0（2027-01-02）
 
-全屏远程会话按真实 UU 远程客户端会话重做，新增虚拟鼠标浮层；画面参数改为帧率 + 码率档位，与 Windows AILancher 2.5.2 的目标码率闭环配套；安全区与 UI 纪律收口。
+本版对准真实 UU 远程：远程画面参数只在全屏会话「操作 → 显示」里调，设置页去掉全部远程桌面相关设置；配套 Windows AILancher 2.5.3（远程控制页提供 Android 客户端下载二维码）。
 
-### 全屏远程会话
+### 设置页
 
-- **会话外壳重做**：废弃「顶部透明热区 + 3 秒自动隐藏工具条」；左上角常驻退出键；竖屏底部一行 4 项（展示所有窗口 / 显示桌面 / 键盘 / 操作），横屏同一组自动变为右侧竖排 rail（半透明底 `RemoteTheme.RAIL_BG`）。
-- **操作抽屉**：竖屏底部、横屏右侧滑出；含隐私提示条、6 个功能磁贴（退出远控 / 旋转屏幕 / 声音 / 仅观看 / 小窗模式 / 全屏窗口）、「屏幕触控 / 鼠标指针」分段、平板触控模式与虚拟鼠标开关，以及「显示 / 安全 / 外设 / 更多」二级页；抽屉打开时退出键淡出、返回键先关抽屉、每次打开回到顶部。
-- **显示页**：帧率 30 / 60 / 90 / 144 帧分段；「预设画质 / 自定义码率」页签；预设 自动 / 高清 8M（720p）/ 超清 14M（1080p）/ 原画 30M（1080p）；自定义码率 500 kbps–30 Mbps（步进 500）；实际编码高度由码率换算（≥12M→1080p，≥6M→720p，≥2.8M→540p，否则 360p），`stream` 帧带 `kbps` 下发，由 PC 侧编码质量闭环逼近。
-- **键盘抽屉**：独立矮抽屉 + 三页签「输入法 / 快捷键 / 电脑键盘」；输入法页为可见 EditText 并只发增量文本、删除发 Backspace；快捷键页含 Win+D / Win+Tab / Ctrl+Shift+Esc 等快捷操作与 Ctrl/Alt 锁存；电脑键盘页为完整自绘虚拟键盘。
-- **虚拟鼠标浮层 1:1 复刻**：收起态为右侧 30dp 深色鼠标球；展开为 108×121dp 浅蓝面板（上半左右键、下半掌托、中央滚轮与中键，填充 `#DEEAFF`、描边 `#8A8D91` 2dp，无标题栏/方向键/拖动锁）；触摸只消费面板区域，其余事件穿透给画面；浮层用 translation 拖动并夹紧，关闭/旋转/重建前释放被按住的鼠标键。
-- **输入语义修复**：`屏幕触控 / 鼠标指针` 分段成为唯一模式入口（开虚拟鼠标时切回屏幕触控会同时关浮层并退回直点）；直点每次按下/抬起同步光标基准，切到指针/虚拟鼠标不再瞬移；双击发两次真实 click；双指手势先判间距变化再决定缩放或滚动；拖拽越过阈值立即锁定左键；letterbox 区不发送点击。
-- **状态行**：延迟 / 分辨率 / 端点独立于收帧每秒刷新，静止画面也有数值；可见页面地址取当前正在显示的连接。
+- **删除「远程画面」整段**：`SettingsActivity` 移除 `addStreamCard()`（自适应开关 / 分辨率 / 帧率 / 预设全部不再出现在设置页），只保留 连接、语言、外观、Windows 同步（更新配置）、关于；类注释注明画质只在全屏会话「操作 → 显示」调整（A-ADR-018）。
 
-### 画面参数与自适应
+### 全屏会话「显示」页（对齐 UU `RemoteDisplaySettingsFragment`）
 
-- 帧率扩为 7 档 `15/30/45/60/90/120/144`，新增 `Prefs.KEY_STREAM_KBPS` / `saveStream(..., kbps)` / `StreamSettings.kbps`，徽标与摘要带 Mbps。
-- 自适应改为默认关闭；降档仅认网络侧证据（RTT>180ms，或 实际/目标帧率<0.45 且 RTT≥60ms，连续 2 次），升档 RTT≤90ms 且比值≥0.85 连续 5 次，全屏下限第 2 档（540p·30），切档冷却 4 秒；抓屏能力不足不再触发无端降档。
-- 连接无可用地址时 `postRetry` 退避重试；ping 先发再睡。
-
-### 界面与体验
-
-- **概览页重排**：hero 主卡（主机名/在线态/连接地址）+ 4 个快捷磁贴 + 运行中服务整行列表，释放内存为主操作；新增 `ic_expand / ic_eye / ic_volume / ic_window` 图标。
-- **安全区语义统一**（`Insets`）：有 tabbar 的页面底部导航整条不透明封到屏幕底；无 tabbar 的页面（设置/服务详情/日志/配置编辑/版本/硬件等）内容与背景画到系统栏后，末尾加真实高度占位，滚到底最后一项不被遮挡；`debug.ailancher.nav_inset` 可模拟 inset 复现。
-- **远程会话独立色板 `RemoteTheme`**：画布与操作抽屉固定深色，不随 App 浅色/主色主题变化；App 页面颜色统一走 `Ui` / `Theme` token。
-- **配对与设备名**：`Target.pairingError()` 给出 12 类明确错误文案；占位电脑名名单补 `ailancher`（与 Windows 2.5.2 同一份名单）并过滤带版本后缀形式。
-- **英文**：新增 8 条英文词条与远程会话/虚拟鼠标全部文案（i18n `keys=410 missing=0`）。
-- **性能/日志**：`AILB`/`AILF` 调试日志按 1 秒节流；移除虚拟鼠标 onDraw 与滚轮事件的 VMDBG 日志。
-
-### 构建与门禁
-
-- `build.ps1` 开头接入三道 UI 门禁：`tools/ui_preflight.ps1`（任务登记且设计与检讨工件齐全）、`tools/ui_guard.ps1`（页面禁颜色字面量、禁裸 `Ui.divider`）、`tools/ui_contrast.ps1`（五套调色板对比度 ≥4.5/3.0/1.25），任一失败即中止构建。
-- `docs/08_根因与防复发.md` 新增第 34–51 条与开发前检查清单 31–51 条。
+- **帧率 7 档横向滚动 chip**：`fpsTabs()` 用 `HorizontalScrollView` + `RemoteTheme` 自绘 chip，遍历 `StreamSettings.FPS_OPTIONS` 全部 7 档 15/30/45/60/90/120/144；超出屏宽可横向滑到 144；选中态跟随 `stream.fps`，点击即设固定档（`adaptive=false`）、保存、下发并刷新摘要 + toast。删除只认 4 档的 `nearestFps()`。
+- **画质预设 5 档**：自动 / 省流 3M（540p）/ 高清 8M（720p）/ 超清 14M（1080p）/ 原画 30M（1080p）；「省流」为新增档，3 Mbps 按 `resolveHeight` 得 540p；选中判定按 kbps 30000/14000/8000/3000 或 adaptive→自动。保留自定义码率 500 kbps–30 Mbps。
+- **清理**：`StreamSettings` 删除不再使用的 `HEIGHT_LABELS`，javadoc 更新。
 
 ### 兼容
 
-- minSdk 26 / targetSdk 34；包名 `chinggu.pcremote`；versionCode 16。
-- 连接协议、配对短链接格式 `ailauncher://p/<base64url>` 与 v2.5.0 一致，与 Windows AILancher 2.3.0 及以上互通（v2.6.0 对应 Windows 2.5.2）；旧 `ailauncher://pair?...` 仅保留解析兼容（Windows 2.5.2 起不再生成）；Windows 本体更新需要 Windows 2.3.9 及以上。
-- 签名 v2/v3 有效（v1 不再启用，minSdk 26 不需要）。
+- minSdk 26 / targetSdk 34；包名 `chinggu.pcremote`；versionCode 17；签名 v2/v3 有效。
+- 连接协议、配对短链接 `ailauncher://p/<base64url>` 与 v2.5.0 一致；与 Windows AILancher 2.3.0 及以上互通（v2.7.0 配套 Windows 2.5.3；Windows 2.5.2 协议同样可用，仅手机侧选项集合变化）。
+
+### 构建与验证
+
+- `build.ps1` 默认 `VersionName=2.7.0`、`VersionCode=17`；七步全过，三道 UI 门禁 OK（`build\notes\build-android-2.7.0.log`）；`i18n-check` `keys=410 missing=0`。
+- 产物：`build\android\release\AILancher-Mobile-2.7.0.apk`，486,441 字节，SHA-256 `0CD9C025FD88C0FBB201DA914F95730AC9253181AB8DCD08EC4DB32BB3725A54`；旧 2.6.0 APK 已删除。
+- L2/L3（MuMu Android 15 1440×2560 + Windows 2.5.3 沙盒）：设置页中/英文/滚到底均无远程画面节点；显示页竖屏/横屏/1.3 字体 7 档 chip 全可达、5 预设不重叠；省流→`stream-msg preview=false adaptive=false h=540 f=30` + `capture stream=960x540@30fps kbps=3000`；15/144 帧与自动档下发一致。证据 `build\evidence\v2.7.0\`，报告 `build\notes\测试报告-v2.7.0-对齐.md`。
+- 文档：`02` F-03 v2.7.0（REQ-C06 重写、新增 C17/C18 与 §3）、`04` F-03 v2.7.0、`05` v2.7.0 追溯补充、`06` v2.7.0 执行记录、`07` A-ADR-018、`08` 第 37 条与检查清单 52、`README.md`、`docs/00_索引.md`。

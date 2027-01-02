@@ -5,13 +5,14 @@ import android.content.Context;
 /**
  * 远程画面参数（手机侧自主配置，PC 只按这里下发的参数抓屏推流）。
  *
- * 可选帧率：15 / 30 / 45 / 60 fps；可选分辨率：360p / 540p / 720p / 1080p（16:9）；
- * 模式：自适应（默认）或固定。自适应时由手机根据实测帧率和延迟在阶梯里升降档。
+ * 可选帧率：15 / 30 / 45 / 60 / 90 / 120 / 144 fps；预设画质：自动 / 省流 3M / 高清 8M / 超清 14M / 原画 30M；
+ * 自定义码率 500 kbps–30 Mbps（步进 500）；实际编码高度由码率换算 resolveHeight。
+ * 自适应阶梯：由手机根据实测帧率和延迟在阶梯里升降档（默认关闭，用户在会话「显示」页开启）。
+ * 所有远程画面参数只在全屏会话的「操作 → 显示」页调整，设置页不提供远程桌面设置。
  */
 final class StreamSettings {
     static final int[] FPS_OPTIONS = {15, 30, 45, 60, 90, 120, 144};
     static final int[] HEIGHT_OPTIONS = {360, 540, 720, 1080};
-    static final String[] HEIGHT_LABELS = {"360p", "540p", "720p", "1080p"};
     static final int DEFAULT_HEIGHT = 720;
     static final int DEFAULT_FPS = 30;
 

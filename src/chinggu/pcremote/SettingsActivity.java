@@ -33,7 +33,7 @@ import org.json.JSONObject;
 import java.util.Collections;
 import java.util.List;
 
-/** 独立全屏设置页（Material 3 列表风格）：连接、画面、语言、Windows同步、关于与更新。 */
+/** 独立全屏设置页（Material 3 列表风格）：连接、语言、外观、Windows 同步、关于；远程画面参数只在全屏会话「操作 → 显示」里调整。 */
 public class SettingsActivity extends BaseActivity implements ControlClient.Listener {
     public static final String EXTRA_URL = "url";
 
@@ -191,8 +191,6 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         content.removeAllViews();
         addSection(t("连接"));
         addConnectionCard();
-        addSection(t("远程画面"));
-        addStreamCard();
         addSection(t("语言"));
         addLanguageCard();
         addSection(t("外观"));
@@ -377,73 +375,6 @@ public class SettingsActivity extends BaseActivity implements ControlClient.List
         if (client != null) client.switchEndpoint("");
         toast(t("已切换为自动选择"));
         renderAll();
-    }
-
-    private void addStreamCard() {
-        LinearLayout c = card();
-        final StreamSettings s = StreamSettings.load(this);
-        c.addView(switchRow(t("自适应"), t("按实时帧率自动升降档"), s.adaptive, new Ui.OnToggle() {
-            @Override public void onToggle(boolean checked) {
-                StreamSettings n = StreamSettings.load(SettingsActivity.this);
-                n.adaptive = checked;
-                n.ladderIndex = StreamSettings.nearestLadder(n.height, n.fps);
-                n.save(SettingsActivity.this);
-                renderAll();
-            }
-        }));
-
-        LinearLayout resWrap = new LinearLayout(this);
-        resWrap.setOrientation(LinearLayout.VERTICAL);
-        resWrap.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 6));
-        resWrap.addView(Ui.text(this, t("分辨率（16:9）"), 11.5f, Ui.MUTED, false));
-        LinearLayout resRow = Ui.row(this);
-        resRow.setPadding(0, Ui.dp(this, 8), 0, 0);
-        for (int i = 0; i < StreamSettings.HEIGHT_OPTIONS.length; i++) {
-            final int h = StreamSettings.HEIGHT_OPTIONS[i];
-            TextView chip = Ui.chip(this, StreamSettings.HEIGHT_LABELS[i], !s.adaptive && s.height == h,
-                    new View.OnClickListener() {
-                        @Override public void onClick(View v) {
-                            StreamSettings n = StreamSettings.load(SettingsActivity.this);
-                            n.adaptive = false;
-                            n.height = h;
-                            n.save(SettingsActivity.this);
-                            renderAll();
-                        }
-                    });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 34), 1f);
-            if (i > 0) lp.leftMargin = Ui.dp(this, 6);
-            resRow.addView(chip, lp);
-        }
-        resWrap.addView(resRow);
-        c.addView(resWrap);
-
-        LinearLayout fpsWrap = new LinearLayout(this);
-        fpsWrap.setOrientation(LinearLayout.VERTICAL);
-        fpsWrap.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 10));
-        fpsWrap.addView(Ui.text(this, t("帧率"), 11.5f, Ui.MUTED, false));
-        LinearLayout fpsRow = Ui.row(this);
-        fpsRow.setPadding(0, Ui.dp(this, 8), 0, 0);
-        for (int i = 0; i < StreamSettings.FPS_OPTIONS.length; i++) {
-            final int f = StreamSettings.FPS_OPTIONS[i];
-            TextView chip = Ui.chip(this, f + " fps", !s.adaptive && s.fps == f,
-                    new View.OnClickListener() {
-                        @Override public void onClick(View v) {
-                            StreamSettings n = StreamSettings.load(SettingsActivity.this);
-                            n.adaptive = false;
-                            n.fps = f;
-                            n.save(SettingsActivity.this);
-                            renderAll();
-                        }
-                    });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 34), 1f);
-            if (i > 0) lp.leftMargin = Ui.dp(this, 5);
-            fpsRow.addView(chip, lp);
-        }
-        fpsWrap.addView(fpsRow);
-        TextView sum = Ui.text(this, s.summary(this), 11.5f, Ui.FAINT, false);
-        sum.setPadding(0, Ui.dp(this, 10), 0, 0);
-        fpsWrap.addView(sum);
-        c.addView(fpsWrap);
     }
 
     private void addLanguageCard() {
