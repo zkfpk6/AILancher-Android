@@ -4,21 +4,41 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 /**
- * 原生屏幕画布：绘制解密后的 JPEG 帧，处理触摸手势。
- * 手势与Windows网页版一致（Alma 风格）：
- *   轻点 = 左键单击；长按 = 右键；按住再拖 = 拖拽；
- *   双指上下滑 = 滚轮；双指捏合 = 本地缩放；缩放后双指拖动 = 平移；双击 = 放大/还原。
+ * 远程画面视口与触控输入（按 UU 4.52.0 会话输入模型整体重写）。
+ *
+ * 屏幕触控模式：
+ *  - 单指轻点(<300ms、位移<touchSlop)：在落点处左键单击；
+ *  - 单指移动超过 touchSlop：按住左键直接拖动（绝对坐标）；
+ *  - 单指长按 300ms：发送左键 DOWN，继续移动为绝对拖动，抬起 UP；
+ *  - 双指轻点：右键单击；
+ *  - 双指上下滑：远端滚轮；双指捏合：本地 1~4x 缩放；放大后双指拖动：平移画面。
+ *
+ * 鼠标指针模式：
+ *  - 单指按下/移动直接把本地光标绝对定位到触点（PointerAbsoluteDetector 语义），
+ *    不使用触控板相对位移；
+ *  - 单指轻点：在当前光标位置左键点击；
+ *  - 单指移动超过 touchSlop 或长按 300ms：在当前位置按下左键并拖动；
+ *  - 双指轻点：右键点击；双指上下滑：滚轮；双指捏合：本地缩放。
  */
 final class RemoteView extends View {
+    interface Session {
+        void moveAbs(float nx, float ny);
+        void button(float nx, float ny, int button, boolean down);
+        void wheel(int dy);
+        void haptic();
+        void onVideoTouched();
+    }
+
+    /** 兼容 Dashboard 只读预览页的旧输入适配接口。 */
     interface Input {
         void move(float x, float y);
         void button(float x, float y, int button, boolean down);
@@ -27,524 +47,495 @@ final class RemoteView extends View {
         void haptic();
     }
 
-    private static final int HOLD_MS = 550;
-    private static final int MOVE_INTERVAL_MS = 40;
+    private static final Session NO_OP = new Session() {
+        @Override public void moveAbs(float nx, float ny) { }
+        @Override public void button(float nx, float ny, int button, boolean down) { }
+        @Override public void wheel(int dy) { }
+        @Override public void haptic() { }
+        @Override public void onVideoTouched() { }
+    };
 
-    private Bitmap bmp;
+    static final int MODE_TOUCH = 0;
+    static final int MODE_POINTER = 1;
+    static final int SCALE_FIT = 0;
+    static final int SCALE_FILL = 1;
+    static final int SCALE_ORIGINAL = 2;
+
+    private static final int G_NONE = 0;
+    private static final int G_SINGLE = 1;
+    private static final int G_TWO_PENDING = 2;
+    private static final int G_SCALE = 3;
+    private static final int G_SCROLL = 4;
+    private static final int G_PAN = 5;
+
+    private Session session;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final int touchSlop;
+    private final Paint bgPaint = new Paint();
+    private final Paint letterPaint = new Paint();
+    private final Drawable cursorDrawable;
+    private final int cursorSize;
+
+    private Bitmap frame;
     private int imgW, imgH;
+    private int scaleMode = SCALE_FIT;
     private float zoom = 1f;
     private float panX, panY;
+    private final RectF content = new RectF();
 
-    private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-    private final RectF dst = new RectF();
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private int mode = MODE_TOUCH;
+    private boolean virtualMouseActive;
+    private boolean viewOnly;
 
-    private Input input;
-    private float downX, downY, startNx, startNy;
-    private long downAt;
-    private boolean moved, dragging, holdFired;
-    private long lastMoveAt;
-    private long lastTapAt;
-    private float lastTapX, lastTapY;
+    /** 远端光标位置（0..1，远端虚拟桌面归一化坐标）。 */
+    private float cursorNx = 0.5f;
+    private float cursorNy = 0.5f;
 
-    private boolean multi;
-    private boolean pinching;
-    private int pinchMode; // 0=未判定 1=缩放 2=滚动/平移
-    private float pinchingAt;
-    private boolean dragHolding;
-    private float pinchStartDist, pinchStartZoom;
-    private float lastCx, lastCy;
-    private float wheelAcc;
+    private int gesture = G_NONE;
+    private int activeId = -1;
+    private int secondId = -1;
+    private float downX, downY, lastX, lastY;
+    private long downTime;
+    private boolean moved;
+    private boolean longFired;
+    private boolean leftDown;
+    private boolean twoCandidate;
+    private float twoDownDist, twoLastMidX, twoLastMidY, twoStartMidX, twoStartMidY;
+    private long twoDownTime;
+    private float baseZoom;
+    private float wheelAccum;
 
-    /** Alma 的「指针模式」：手指像触控板一样相对移动光标，轻点在光标处单击。 */
-    private boolean pointerMode;
-    /** 0=适应（整屏可见） 1=铺满（裁边） 2=1:1 原始像素。Alma 的显示模式循环。 */
-    // 竖屏优先：默认「适应」，整块桌面都在画面里，点哪里都能到；
-    // 铺满会裁掉 4K 桌面两侧，竖屏下大部分区域根本够不到，用户会直接判定“无法操控”。
-    private int scaleMode = 0;
-    private float cursorNx = 0.5f, cursorNy = 0.5f;
-    private float trackLastX, trackLastY;
-    private final Paint cursorOuter = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint cursorInner = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Runnable longPressTask = new Runnable() {
+        @Override public void run() {
+            if (gesture != G_SINGLE || moved || longFired) return;
+            longFired = true;
+            if (mode == MODE_POINTER) {
+                sendButton(1, true);
+            } else {
+                if (syncCursorTo(lastX, lastY, true)) {
+                    sendButton(1, true);
+                }
+            }
+            session.haptic();
+            invalidate();
+        }
+    };
 
     RemoteView(Context c) {
+        this(c, NO_OP);
+    }
+
+    void setInput(final Input in) {
+        if (in == null) {
+            session = NO_OP;
+            return;
+        }
+        session = new Session() {
+            @Override public void moveAbs(float nx, float ny) { in.move(nx, ny); }
+            @Override public void button(float nx, float ny, int button, boolean down) {
+                in.button(nx, ny, button, down);
+            }
+            @Override public void wheel(int dy) { in.wheel(dy); }
+            @Override public void haptic() { in.haptic(); }
+            @Override public void onVideoTouched() { }
+        };
+    }
+
+    Bitmap copyFrame() { return frame; }
+    int frameWidth() { return imgW; }
+    int frameHeight() { return imgH; }
+
+    RemoteView(Context c, Session s) {
         super(c);
-        setBackgroundColor(0xFF000000);
+        session = s;
+        touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
+        setBackgroundColor(RemoteTheme.CANVAS);
         setFocusable(true);
-        cursorOuter.setStyle(Paint.Style.STROKE);
-        cursorOuter.setStrokeWidth(Ui.dp(c, 1.2f));
-        cursorOuter.setColor(0xFF1B1B1B);
-        cursorOuter.setStrokeJoin(Paint.Join.ROUND);
-        cursorInner.setStyle(Paint.Style.FILL);
-        cursorInner.setColor(0xFFFFFFFF);
+        setClickable(true);
+        bgPaint.setColor(RemoteTheme.CANVAS);
+        letterPaint.setColor(RemoteTheme.UU_TEXT30);
+        cursorDrawable = c.getResources().getDrawable(R.drawable.uu_mouse_cursor);
+        cursorSize = Ui.dp(c, 20);
     }
 
-    void setInput(Input in) { this.input = in; }
+    /* ------------------------------------------------------------ 帧与缩放 */
 
-    void setPointerMode(boolean on) {
-        pointerMode = on;
-        if (on && input != null) input.move(cursorNx, cursorNy);
-        invalidate();
-    }
-
-    void setScaleMode(int mode) {
-        scaleMode = ((mode % 3) + 3) % 3;
-        zoom = 1f;
-        panX = 0;
-        panY = 0;
+    void setFrame(Bitmap bmp, int w, int h) {
+        frame = bmp;
+        imgW = w;
+        imgH = h;
+        computeContent();
         invalidate();
     }
 
     int scaleMode() { return scaleMode; }
 
-    void setFrame(Bitmap frame, int width, int height) {
-        Bitmap old = bmp;
-        bmp = frame;
-        imgW = width;
-        imgH = height;
-        if (old != null && old != frame && !old.isRecycled()) old.recycle();
+    void setScaleMode(int m) {
+        scaleMode = Math.max(0, Math.min(2, m));
+        zoom = 1f;
+        panX = 0f;
+        panY = 0f;
+        computeContent();
         invalidate();
     }
 
-    /** 页面重建时带走当前帧，新 RemoteView 先画旧帧，避免黑屏/一直显示连接中。 */
-    Bitmap copyFrame() {
-        return bmp == null || bmp.isRecycled() ? null : bmp.copy(Bitmap.Config.ARGB_8888, false);
+    void resetTransform() {
+        zoom = 1f;
+        panX = 0f;
+        panY = 0f;
+        computeContent();
+        invalidate();
     }
 
-    int frameWidth() { return imgW; }
+    void setPointerMode(boolean pointer) {
+        mode = pointer ? MODE_POINTER : MODE_TOUCH;
+        invalidate();
+    }
 
-    int frameHeight() { return imgH; }
+    boolean pointerMode() { return mode == MODE_POINTER; }
 
-    float zoom() { return zoom; }
+    void setVirtualMouseActive(boolean on) {
+        virtualMouseActive = on;
+        invalidate();
+    }
 
-    /* ------------------------------------------------------------ 布局 */
+    void setViewOnly(boolean on) { viewOnly = on; }
 
-    private void layoutImage() {
-        if (imgW <= 0 || imgH <= 0) return;
-        float vw = getWidth(), vh = getHeight();
-        if (vw <= 0 || vh <= 0) return;
+    private void computeContent() {
+        int vw = getWidth();
+        int vh = getHeight();
+        if (vw <= 0 || vh <= 0 || imgW <= 0 || imgH <= 0) {
+            content.set(0, 0, vw, vh);
+            return;
+        }
         float base;
-        if (scaleMode == 1) base = Math.max(vw / imgW, vh / imgH);
-        else if (scaleMode == 2) base = 1f;
-        else base = Math.min(vw / imgW, vh / imgH);
-        float scale = base * zoom;
-        float dw = imgW * scale, dh = imgH * scale;
-        float left = (vw - dw) / 2f + panX;
-        float top = (vh - dh) / 2f + panY;
-        if (dw <= vw) panX = 0; else {
-            float max = (dw - vw) / 2f;
-            panX = Math.max(-max, Math.min(max, panX));
-            left = (vw - dw) / 2f + panX;
+        if (scaleMode == SCALE_FILL) {
+            base = Math.max(vw / (float) imgW, vh / (float) imgH);
+        } else if (scaleMode == SCALE_ORIGINAL) {
+            base = 1f;
+        } else {
+            base = Math.min(vw / (float) imgW, vh / (float) imgH);
         }
-        if (dh <= vh) panY = 0; else {
-            float max = (dh - vh) / 2f;
-            panY = Math.max(-max, Math.min(max, panY));
-            top = (vh - dh) / 2f + panY;
-        }
-        dst.set(left, top, left + dw, top + dh);
+        float sc = base * zoom;
+        float cw = imgW * sc;
+        float ch = imgH * sc;
+        clampPan(vw, vh, cw, ch);
+        float left = (vw - cw) / 2f + panX;
+        float top = (vh - ch) / 2f + panY;
+        content.set(left, top, left + cw, top + ch);
+    }
+
+    private void clampPan(int vw, int vh, float cw, float ch) {
+        float maxX = Math.max(0f, (cw - vw) / 2f);
+        float maxY = Math.max(0f, (ch - vh) / 2f);
+        if (cw <= vw) panX = 0f; else panX = Math.max(-maxX, Math.min(maxX, panX));
+        if (ch <= vh) panY = 0f; else panY = Math.max(-maxY, Math.min(maxY, panY));
+    }
+
+    private void applyZoomAround(float newZoom, float focusX, float focusY) {
+        newZoom = Math.max(1f, Math.min(4f, newZoom));
+        if (Math.abs(newZoom - zoom) < 0.0001f) return;
+        int vw = getWidth(), vh = getHeight();
+        float cx = vw / 2f + panX;
+        float cy = vh / 2f + panY;
+        float ratio = newZoom / zoom;
+        panX = (focusX - vw / 2f) - (focusX - cx) * ratio;
+        panY = (focusY - vh / 2f) - (focusY - cy) * ratio;
+        zoom = newZoom;
+        computeContent();
+        invalidate();
     }
 
     @Override
-    protected void onSizeChanged(int w, int h, int ow, int oh) {
-        super.onSizeChanged(w, h, ow, oh);
-        layoutImage();
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        computeContent();
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        canvas.drawColor(0xFF000000);
-        if (bmp == null || bmp.isRecycled()) return;
-        layoutImage();
-        canvas.drawBitmap(bmp, null, dst, paint);
-        // 光标必须一直画：PC 桌面是静态文档时服务端会跳过相同帧，若不画本地光标，
-        // 用户看到的就是「连上了但画面一动不动」。UU 在两种触控模式下都常驻光标。
-        float cx = dst.left + cursorNx * dst.width();
-        float cy = dst.top + cursorNy * dst.height();
-        drawCursor(canvas, cx, cy);
-    }
-
-    private float nx(float x) {
-        if (dst.width() <= 0) return 0;
-        return Math.max(0f, Math.min(1f, (x - dst.left) / dst.width()));
-    }
-
-    private float ny(float y) {
-        if (dst.height() <= 0) return 0;
-        return Math.max(0f, Math.min(1f, (y - dst.top) / dst.height()));
-    }
-
-    private boolean inside(float x, float y) {
-        return dst.contains(x, y);
-    }
-
-    /* ------------------------------------------------------------ 触摸 */
-
-    private final Runnable hold = new Runnable() {
-        @Override public void run() {
-            if (bmp == null || moved || multi) return;
-            holdFired = true;
-            if (input == null) return;
-            if (pointerMode) {
-                // 鼠标模式：按住不放 = 左键按下，之后移动就是拖拽（UU「按下拖动」），
-                // 松开才抬起；不能像以前那样长按直接右键，否则永远拖不动窗口/文件。
-                dragHolding = true;
-                input.button(cursorNx, cursorNy, 1, true);
-            } else {
-                input.button(startNx, startNy, 2, true);
-                input.button(startNx, startNy, 2, false);
-            }
-            input.haptic();
+        int vw = getWidth(), vh = getHeight();
+        canvas.drawRect(0, 0, vw, vh, bgPaint);
+        if (frame != null && !frame.isRecycled()) {
+            computeContent();
+            canvas.drawBitmap(frame, null, content, null);
         }
-    };
-
-    @Override
-    public boolean onTouchEvent(MotionEvent ev) {
-        if (bmp == null) return true;
-        if (pointerMode) return trackpad(ev);
-        int action = ev.getActionMasked();
-        switch (action) {
-            case MotionEvent.ACTION_DOWN: {
-                downX = ev.getX();
-                downY = ev.getY();
-                downAt = System.currentTimeMillis();
-                moved = false;
-                dragging = false;
-                holdFired = false;
-                multi = false;
-                pinching = false;
-                wheelAcc = 0;
-                startNx = nx(downX);
-                startNy = ny(downY);
-                // 直点也要同步虚拟光标的位置：否则从「屏幕触控」切到「鼠标指针/虚拟鼠标」时，
-                // 面板第一步会把光标拽回上次记住的旧位置（用户会看到光标瞬移）。
-                cursorNx = startNx;
-                cursorNy = startNy;
-                if (inside(downX, downY)) {
-                    if (input != null) input.move(startNx, startNy);
-                    handler.postDelayed(hold, HOLD_MS);
-                }
-                return true;
+        // UU：屏幕触控模式不显示本地鼠标箭头；仅鼠标指针模式绘制本地光标。
+        if (cursorDrawable != null && mode == MODE_POINTER) {
+            float sx = content.left + cursorNx * content.width();
+            float sy = content.top + cursorNy * content.height();
+            if (sx >= -cursorSize && sx <= vw + cursorSize && sy >= -cursorSize && sy <= vh + cursorSize) {
+                int half = cursorSize / 2;
+                cursorDrawable.setBounds((int) sx - half, (int) sy - half,
+                        (int) sx + half, (int) sy + half);
+                cursorDrawable.draw(canvas);
             }
-            case MotionEvent.ACTION_POINTER_DOWN: {
-                handler.removeCallbacks(hold);
-                if (ev.getPointerCount() == 2) {
-                    multi = true;
-                    pinching = false;
-                    pinchMode = 0;
-                    pinchStartDist = dist(ev);
-                    pinchStartZoom = zoom;
-                    lastCx = (ev.getX(0) + ev.getX(1)) / 2f;
-                    lastCy = (ev.getY(0) + ev.getY(1)) / 2f;
-                    wheelAcc = 0;
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_MOVE: {
-                if (multi || ev.getPointerCount() >= 2) {
-                    handleTwoFinger(ev);
-                    return true;
-                }
-                float x = ev.getX(), y = ev.getY();
-                if (!moved) {
-                    float dx = x - downX, dy = y - downY;
-                    if (Math.hypot(dx, dy) > Ui.dp(getContext(), 8)) {
-                        moved = true;
-                        handler.removeCallbacks(hold);
-                    }
-                }
-                if (!moved) return true;
-                long now = System.currentTimeMillis();
-                // 屏幕触控模式：手指一动就是拖拽（按下起点、跟着手指移动、抬起松开），
-                // 不再等 250ms——等待会让快速拖窗口/拖文件变成只移动光标。
-                if (!dragging && !holdFired && inside(downX, downY)) {
-                    dragging = true;
-                    if (input != null) input.button(startNx, startNy, 1, true);
-                }
-                if (now - lastMoveAt >= MOVE_INTERVAL_MS) {
-                    lastMoveAt = now;
-                    cursorNx = nx(x);
-                    cursorNy = ny(y);
-                    if (input != null) input.move(cursorNx, cursorNy);
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_POINTER_UP: {
-                if (ev.getPointerCount() <= 2) {
-                    pinching = false;
-                    pinchMode = 0;
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_UP: {
-                handler.removeCallbacks(hold);
-                float x = ev.getX(), y = ev.getY();
-                if (inside(x, y)) {
-                    cursorNx = nx(x);
-                    cursorNy = ny(y);
-                }
-                if (multi) {
-                    multi = false;
-                    pinching = false;
-                    pinchMode = 0;
-                    return true;
-                }
-                if (dragging) {
-                    dragging = false;
-                    if (input != null) input.button(nx(x), ny(y), 1, false);
-                    return true;
-                }
-                if (moved || holdFired) return true;
-                if (!inside(x, y)) return true;
-                long now = System.currentTimeMillis();
-                boolean doubleTap = now - lastTapAt < 320
-                        && Math.hypot(x - lastTapX, y - lastTapY) < Ui.dp(getContext(), 28);
-                if (doubleTap) {
-                    lastTapAt = 0;
-                    // 双击桌面图标/文件要用真正的双击，而不是本地缩放（UU/Windows 远程一致）。
-                    if (input != null) {
-                        input.click(nx(x), ny(y), 1);
-                        try { Thread.sleep(40); } catch (InterruptedException ignored) { }
-                        input.click(nx(x), ny(y), 1);
-                        input.haptic();
-                    }
-                    return true;
-                }
-                lastTapAt = now;
-                lastTapX = x;
-                lastTapY = y;
-                if (input != null) {
-                    input.click(nx(x), ny(y), 1);
-                    input.haptic();
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_CANCEL: {
-                handler.removeCallbacks(hold);
-                if (dragging && input != null) input.button(startNx, startNy, 1, false);
-                dragging = false;
-                moved = false;
-                multi = false;
-                pinching = false;
-                pinchMode = 0;
-                return true;
-            }
-            default:
-                return true;
         }
     }
 
-    /** 指针模式：单指相对移动光标，轻点在光标处单击，长按右键，双指仍负责滚动/缩放。 */
-    private boolean trackpad(MotionEvent ev) {
-        int action = ev.getActionMasked();
-        switch (action) {
-            case MotionEvent.ACTION_DOWN: {
-                downAt = System.currentTimeMillis();
-                moved = false;
-                holdFired = false;
-                dragHolding = false;
-                multi = false;
-                pinching = false;
-                pinchMode = 0;
-                wheelAcc = 0;
-                trackLastX = ev.getX();
-                trackLastY = ev.getY();
-                startNx = cursorNx;
-                startNy = cursorNy;
-                handler.postDelayed(hold, HOLD_MS);
-                return true;
-            }
-            case MotionEvent.ACTION_POINTER_DOWN: {
-                handler.removeCallbacks(hold);
-                if (dragHolding) {
-                    dragHolding = false;
-                    if (input != null) input.button(cursorNx, cursorNy, 1, false);
-                }
-                if (ev.getPointerCount() == 2) {
-                    multi = true;
-                    pinching = false;
-                    pinchMode = 0;
-                    pinchStartDist = dist(ev);
-                    pinchStartZoom = zoom;
-                    lastCx = (ev.getX(0) + ev.getX(1)) / 2f;
-                    lastCy = (ev.getY(0) + ev.getY(1)) / 2f;
-                    wheelAcc = 0;
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_MOVE: {
-                if (multi || ev.getPointerCount() >= 2) {
-                    handleTwoFinger(ev);
-                    return true;
-                }
-                float x = ev.getX(), y = ev.getY();
-                float dx = x - trackLastX;
-                float dy = y - trackLastY;
-                trackLastX = x;
-                trackLastY = y;
-                if (Math.hypot(dx, dy) > Ui.dp(getContext(), pointerMode ? 24 : 2.5f)) {
-                    moved = true;
-                    handler.removeCallbacks(hold);
-                }
-                float span = Math.max(1f, getWidth() * 0.72f);
-                cursorNx = clamp(cursorNx + dx / span, 0f, 1f);
-                cursorNy = clamp(cursorNy + dy / span, 0f, 1f);
-                if (input != null) input.move(cursorNx, cursorNy);
-                invalidate();
-                return true;
-            }
-            case MotionEvent.ACTION_POINTER_UP: {
-                if (ev.getPointerCount() <= 2) pinching = false;
-                return true;
-            }
-            case MotionEvent.ACTION_UP: {
-                handler.removeCallbacks(hold);
-                if (multi) {
-                    multi = false;
-                    pinching = false;
-                    pinchMode = 0;
-                    return true;
-                }
-                if (dragHolding) {
-                    dragHolding = false;
-                    if (input != null) input.button(cursorNx, cursorNy, 1, false);
-                    return true;
-                }
-                if (!moved && !holdFired && input != null) {
-                    input.click(cursorNx, cursorNy, 1);
-                    input.haptic();
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_CANCEL: {
-                handler.removeCallbacks(hold);
-                if (dragHolding) {
-                    dragHolding = false;
-                    if (input != null) input.button(cursorNx, cursorNy, 1, false);
-                }
-                moved = false;
-                multi = false;
-                pinching = false;
-                pinchMode = 0;
-                return true;
-            }
-            default:
-                return true;
-        }
+    /* ------------------------------------------------------------ 坐标换算 */
+
+    private boolean insideContent(float x, float y) {
+        if (content.width() <= 0 || content.height() <= 0) return false;
+        return x >= content.left && x <= content.right && y >= content.top && y <= content.bottom;
     }
 
-    private static float clamp(float v, float lo, float hi) {
-        return v < lo ? lo : (v > hi ? hi : v);
+    private float normX(float x) {
+        if (content.width() <= 0) return 0.5f;
+        return clamp01((x - content.left) / content.width());
     }
 
-    /* ---------------------------------------------------- 虚拟鼠标面板 API */
+    private float normY(float y) {
+        if (content.height() <= 0) return 0.5f;
+        return clamp01((y - content.top) / content.height());
+    }
 
-    /** 相对移动光标，dx/dy 是归一化位移（可正可负）。越界只停在屏幕边缘，不会丢事件。 */
-    void mouseMoveBy(float dx, float dy) {
-        cursorNx = clamp(cursorNx + dx, 0f, 1f);
-        cursorNy = clamp(cursorNy + dy, 0f, 1f);
-        if (input != null) input.move(cursorNx, cursorNy);
+    private static float clamp01(float v) { return Math.max(0f, Math.min(1f, v)); }
+
+    private boolean syncCursorTo(float sx, float sy, boolean send) {
+        if (content.width() <= 0 || content.height() <= 0) return false;
+        cursorNx = normX(sx);
+        cursorNy = normY(sy);
+        if (send && !viewOnly) session.moveAbs(cursorNx, cursorNy);
+        invalidate();
+        return true;
+    }
+
+    float[] cursorNorm() { return new float[]{cursorNx, cursorNy}; }
+
+    /**
+     * 虚拟鼠标面板左上角即远端绝对光标：把面板左上角在可移动范围里的位置映射为 0..1。
+     */
+    void panelPointerAt(float panelLeft, float panelTop, float panelW, float panelH) {
+        int vw = getWidth(), vh = getHeight();
+        float spanX = Math.max(1f, vw - panelW);
+        float spanY = Math.max(1f, vh - panelH);
+        cursorNx = clamp01(panelLeft / spanX);
+        cursorNy = clamp01(panelTop / spanY);
+        if (!viewOnly) session.moveAbs(cursorNx, cursorNy);
         invalidate();
     }
 
-    void mouseClick(int button) {
-        if (input != null) {
-            input.click(cursorNx, cursorNy, button);
-            input.haptic();
-        }
+    void sendButtonAtCursor(int button, boolean down) {
+        if (viewOnly) return;
+        session.button(cursorNx, cursorNy, button, down);
     }
 
-    void mouseDown(int button) {
-        if (input != null) input.button(cursorNx, cursorNy, button, true);
+    void clickAtCursor(int button) {
+        if (viewOnly) return;
+        session.button(cursorNx, cursorNy, button, true);
+        session.button(cursorNx, cursorNy, button, false);
     }
 
-    void mouseUp(int button) {
-        if (input != null) input.button(cursorNx, cursorNy, button, false);
+    void sendWheel(int dy) {
+        if (viewOnly) return;
+        session.wheel(dy);
     }
 
-    void wheelBy(int dy) {
-        if (input != null) input.wheel(dy);
+    void hapticFeedback() { session.haptic(); }
+
+    private void sendButton(int button, boolean down) {
+        if (viewOnly) return;
+        if (button == 1) leftDown = down;
+        session.button(cursorNx, cursorNy, button, down);
     }
 
-    /** 20dp 白色箭头光标（UU 的 PointerMouseView 尺寸），尖端就是 PC 的 (cursorNx,cursorNy)。 */
-    private void drawCursor(Canvas canvas, float x, float y) {
-        float d = Ui.dp(getContext(), 1);
-        Path p = new Path();
-        p.moveTo(x, y);
-        p.lineTo(x, y + 16.5f * d);
-        p.lineTo(x + 4.1f * d, y + 12.6f * d);
-        p.lineTo(x + 7.1f * d, y + 19.6f * d);
-        p.lineTo(x + 10.1f * d, y + 18.2f * d);
-        p.lineTo(x + 7.2f * d, y + 11.4f * d);
-        p.lineTo(x + 12.2f * d, y + 10.9f * d);
-        p.close();
-        canvas.drawPath(p, cursorInner);
-        canvas.drawPath(p, cursorOuter);
-    }
+    private void cancelLongPressTask() { handler.removeCallbacks(longPressTask); }
 
-    private void handleTwoFinger(MotionEvent ev) {
-        if (ev.getPointerCount() < 2) return;
-        float cx = (ev.getX(0) + ev.getX(1)) / 2f;
-        float cy = (ev.getY(0) + ev.getY(1)) / 2f;
-        float d = dist(ev);
-        float dp = Ui.dp(getContext(), 1);
-        // 先判手势：手指间距变化超过 18dp 才算双指放大，否则算双指滚动。
-        // 以前只要两指落下就立刻缩放，滚一点距离画面跟着变，滚动永远做不出来。
-        if (pinchMode == 0) {
-            if (Math.abs(d - pinchStartDist) > dp * 18) {
-                pinchMode = 1;
-                pinching = true;
-                pinchStartDist = d;
-                pinchStartZoom = zoom;
-            } else if (Math.abs(cy - lastCy) > dp * 4) {
-                pinchMode = 2;
-                pinching = false;
-            }
-        }
-        if (pinchMode == 1 && pinchStartDist > 0) {
-            float want = pinchStartZoom * (d / pinchStartDist);
-            float clamped = Math.max(1f, Math.min(4f, want));
-            if (Math.abs(clamped - zoom) > 0.01f) {
-                // 以双指中心为焦点缩放：缩放后让该点仍在手指下
-                float vw = getWidth(), vh = getHeight();
-                float fit = Math.min(vw / imgW, vh / imgH);
-                float oldScale = fit * zoom, newScale = fit * clamped;
-                float oldLeft = (vw - imgW * oldScale) / 2f + panX;
-                float oldTop = (vh - imgH * oldScale) / 2f + panY;
-                float fx = (cx - oldLeft) / (imgW * oldScale);
-                float fy = (cy - oldTop) / (imgH * oldScale);
-                zoom = clamped;
-                float newLeft = (vw - imgW * newScale) / 2f;
-                float newTop = (vh - imgH * newScale) / 2f;
-                panX = cx - (newLeft + fx * imgW * newScale);
-                panY = cy - (newTop + fy * imgH * newScale);
+    /* ------------------------------------------------------------ 触控状态机 */
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        int action = ev.getActionMasked();
+        switch (action) {
+            case MotionEvent.ACTION_DOWN: {
+                if (!insideContent(ev.getX(), ev.getY())) return false;
+                session.onVideoTouched();
+                cancelLongPressTask();
+                gesture = G_SINGLE;
+                activeId = ev.getPointerId(0);
+                downX = lastX = ev.getX();
+                downY = lastY = ev.getY();
+                downTime = System.currentTimeMillis();
+                moved = false;
+                longFired = false;
+                leftDown = false;
+                twoCandidate = false;
+                syncCursorTo(downX, downY, mode == MODE_POINTER);
+                handler.postDelayed(longPressTask, 300);
                 invalidate();
+                return true;
             }
-            lastCx = cx;
-            lastCy = cy;
-            return;
-        }
-        float dx = cx - lastCx;
-        float dy = cy - lastCy;
-        lastCx = cx;
-        lastCy = cy;
-        if (!pointerMode) {
-            // 屏幕触控模式：双指平移画面（铺满时桌面两侧靠它够到），缩放后也用它看局部。
-            panX += dx;
-            panY += dy;
-            invalidate();
-            return;
-        }
-        wheelAcc += dy;
-        float step = Ui.dp(getContext(), 42);
-        while (Math.abs(wheelAcc) >= step) {
-            int dyWheel = wheelAcc > 0 ? 120 : -120;
-            if (input != null) input.wheel(dyWheel);
-            wheelAcc -= wheelAcc > 0 ? step : -step;
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                if (gesture == G_NONE) return false;
+                int idx = ev.getActionIndex();
+                int id = ev.getPointerId(idx);
+                if (secondId == -1 && id != activeId) {
+                    secondId = id;
+                    cancelLongPressTask();
+                    if (leftDown) {
+                        sendButton(1, false);
+                    }
+                    int i0 = ev.findPointerIndex(activeId);
+                    if (i0 < 0) i0 = 0;
+                    float x0 = ev.getX(i0), y0 = ev.getY(i0);
+                    float x1 = ev.getX(idx), y1 = ev.getY(idx);
+                    twoDownDist = Math.max(1f, (float) Math.hypot(x1 - x0, y1 - y0));
+                    twoStartMidX = twoLastMidX = (x0 + x1) / 2f;
+                    twoStartMidY = twoLastMidY = (y0 + y1) / 2f;
+                    twoDownTime = System.currentTimeMillis();
+                    baseZoom = zoom;
+                    wheelAccum = 0f;
+                    twoCandidate = !moved && !leftDown;
+                    gesture = G_TWO_PENDING;
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                if (gesture == G_NONE) return false;
+                int idx = ev.findPointerIndex(activeId);
+                if (idx < 0) return true;
+                float x = ev.getX(idx), y = ev.getY(idx);
+                if (gesture == G_SINGLE) {
+                    float dx = x - downX, dy = y - downY;
+                    float dist = (float) Math.hypot(dx, dy);
+                    lastX = x;
+                    lastY = y;
+                    if (mode == MODE_POINTER) {
+                        syncCursorTo(x, y, true);
+                        if (dist > touchSlop) moved = true;
+                    } else {
+                        if (leftDown) {
+                            syncCursorTo(x, y, true);
+                        } else if (!longFired && dist > touchSlop) {
+                            cancelLongPressTask();
+                            moved = true;
+                            if (syncCursorTo(x, y, true)) {
+                                sendButton(1, true);
+                                session.haptic();
+                            }
+                        } else if (longFired) {
+                            syncCursorTo(x, y, true);
+                        } else if (dist > touchSlop * 0.5f) {
+                            moved = true;
+                        }
+                    }
+                    invalidate();
+                    return true;
+                }
+                if (gesture == G_TWO_PENDING || gesture == G_SCALE || gesture == G_PAN || gesture == G_SCROLL) {
+                    int i1 = ev.findPointerIndex(secondId);
+                    if (i1 < 0) {
+                        twoCandidate = false;
+                        return true;
+                    }
+                    float x1 = ev.getX(i1), y1 = ev.getY(i1);
+                    float midX = (x + x1) / 2f;
+                    float midY = (y + y1) / 2f;
+                    float dist = (float) Math.hypot(x1 - x, y1 - y);
+                    if (gesture == G_TWO_PENDING) {
+                        float midMove = (float) Math.hypot(midX - twoStartMidX, midY - twoStartMidY);
+                        if (midMove > touchSlop) twoCandidate = false;
+                        if (Math.abs(dist - twoDownDist) > Math.max(Ui.dp(getContext(), 16), twoDownDist * 0.14f)) {
+                            gesture = G_SCALE;
+                            twoCandidate = false;
+                            baseZoom = zoom;
+                        } else if (midMove > touchSlop) {
+                            twoCandidate = false;
+                            if (zoom > 1.01f) {
+                                gesture = G_PAN;
+                            } else {
+                                gesture = G_SCROLL;
+                                wheelAccum = 0f;
+                            }
+                        }
+                        twoLastMidX = midX;
+                        twoLastMidY = midY;
+                    }
+                    if (gesture == G_SCALE) {
+                        float ratio = dist / twoDownDist;
+                        applyZoomAround(baseZoom * ratio, midX, midY);
+                    } else if (gesture == G_PAN) {
+                        panX += midX - twoLastMidX;
+                        panY += midY - twoLastMidY;
+                        computeContent();
+                        invalidate();
+                    } else if (gesture == G_SCROLL) {
+                        wheelAccum += (midY - twoLastMidY);
+                        float step = Ui.dp(getContext(), 26);
+                        while (Math.abs(wheelAccum) >= step) {
+                            int sign = wheelAccum > 0 ? 1 : -1;
+                            sendWheel(sign * 120);
+                            wheelAccum -= sign * step;
+                        }
+                    }
+                    twoLastMidX = midX;
+                    twoLastMidY = midY;
+                    return true;
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_POINTER_UP: {
+                int upId = ev.getPointerId(ev.getActionIndex());
+                if (upId == secondId) secondId = -1;
+                return true;
+            }
+            case MotionEvent.ACTION_UP: {
+                if (gesture == G_NONE) return false;
+                cancelLongPressTask();
+                if (gesture == G_SINGLE) {
+                    long elapsed = System.currentTimeMillis() - downTime;
+                    if (leftDown) {
+                        syncCursorTo(ev.getX(), ev.getY(), true);
+                        sendButton(1, false);
+                    } else if (!moved && elapsed < 300) {
+                        if (mode == MODE_POINTER) syncCursorTo(ev.getX(), ev.getY(), true);
+                        else syncCursorTo(downX, downY, true);
+                        sendButton(1, true);
+                        sendButton(1, false);
+                        session.haptic();
+                    } else if (longFired) {
+                        sendButton(1, false);
+                    }
+                } else if (gesture == G_TWO_PENDING && twoCandidate) {
+                    long elapsed = System.currentTimeMillis() - twoDownTime;
+                    float move = (float) Math.hypot(twoLastMidX - twoStartMidX, twoLastMidY - twoStartMidY);
+                    if (elapsed < 300 && move < touchSlop) {
+                        if (mode == MODE_TOUCH) syncCursorTo(twoStartMidX, twoStartMidY, true);
+                        sendButton(2, true);
+                        sendButton(2, false);
+                        session.haptic();
+                    }
+                }
+                resetGesture();
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                resetGesture();
+                return true;
+            }
+            default:
+                return true;
         }
     }
 
-    private static float dist(MotionEvent ev) {
-        if (ev.getPointerCount() < 2) return 0;
-        return (float) Math.hypot(ev.getX(0) - ev.getX(1), ev.getY(0) - ev.getY(1));
+    private void resetGesture() {
+        cancelLongPressTask();
+        if (leftDown) {
+            sendButton(1, false);
+        }
+        gesture = G_NONE;
+        activeId = -1;
+        secondId = -1;
+        moved = false;
+        longFired = false;
+        twoCandidate = false;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        resetGesture();
+        super.onDetachedFromWindow();
     }
 }
+

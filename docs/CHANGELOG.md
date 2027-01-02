@@ -4,29 +4,41 @@
 
 ## v2.8.0（2027-01-02）
 
-按用户要求「远程直接重做，抄 uu，允许直接搬代码」：Android 全屏远程会话不再修补旧自研会话壳，改为以 UU 远程 4.52.0 反编译结构（`build\UU调研\dump\jadx_deobf`）为唯一基线整体重做。协议与 Windows 端 2.5.3 不变。
+按用户要求「版本号怎么膨胀了，谁让你加了」「另外，远程全部重写！」，撤销上一轮擅自升到 2.9.0 的提交（`git reset --hard fdf1b09`，删除 2.9.0 APK 与旧版本引用），版本号固定保持 **2.8.0 / versionCode 18**。远程会话不再修补旧自研会话壳，而是以 UU 远程 4.52.0 反编译结构（`build\UU调研\dump\jadx_deobf`）为唯一基线**彻底重写**，旧 `toolHost / sheetHost / keysHost / 旧键盘 / 旧 VirtualMousePanel` 依赖全部清除。
 
-### 新增（UU 4.52.0 结构）
+### 删除 / 替换旧实现
 
-- **会话悬浮球 + 右侧工具条**：`UuFloatingBall`（40dp、拖拽、最近边贴边 400ms、静置变淡）；竖屏 64dp / 横屏 72dp 工具条 4 项 操作 / 键盘 / 显示桌面 / 展示所有窗口（`bw.xml`、`az.xml`，3 秒自动收起）。
-- **控制中心 `RemoteSessionUi`**：根页 快捷条（退出远控 / 旋转屏幕 / 声音 / 小窗模式）+ 操作页签（屏幕触控 / 鼠标指针）+ 3 开关（平板触控模式 / 虚拟鼠标 / 显示鼠标按键）+ 4 入口（显示 / 安全 / 外设 / 更多）；二级页：显示（7 档帧率 / 预设 5 档 / 自定义码率 500–30000 kbps / 流量预估 / 画面缩放 / 多显示屏）、安全（结束锁屏 / 被控端静音 / 隐私提示）、外设（实读键盘·鼠标·手柄·麦克风）、更多（连接信息 + 自动隐藏工具栏）；横屏变右侧抽屉。
-- **原生虚拟鼠标 `UuMousePanel`**：36dp 白球 → 156×119dp 面板（左/右/滚轮/中键/掌托/指针/关闭），按 UU `w.xml` 几何绘制；掌托/左键拖动发 `mouseMoveBy`、滚轮发 `wheelBy(±120)`、左右中键发 `mouseDown/mouseUp`。
-- **新控件/资源**：`UuSwitch`（32×20dp）、`UuTabStrip`（48dp、4dp 圆角蓝底）、`UuFloatingBall`、`UuMousePanel`；新增 21 个 `uu_*` 矢量资源（见 `res/drawable/uu_*.xml`）；`RemoteTheme` 追加 `UU_* / UU_SHADOW / UU_KEYBOARD_BG / UU_KEY / UU_KEY_PRESS`；`I18n` 补 88 条会话英文映射；`RemoteActivity` 新增会话壳桥接与 `supportsPictureInPicture`。
+- `VirtualMousePanel.java` 覆盖为 10 行 `@Deprecated` 空壳，不再被实例化。
+- `RemoteActivity.java` 由 1991 行缩为 614 行纯生命周期/连接/调度层，删除全部旧外壳视图、旧工具条、旧控制中心、旧鼠标逻辑。
+- 新增/重写为独立类：`RemoteView.java`（541 行画面与手势）、`RemoteSessionUi.java`（1166 行会话浮层）、`UuMousePanel.java`（497 行虚拟鼠标）、`UuPointerPanel.java`（216 行指针按键面板）、`RemoteKeyboardPane.java`（593 行键盘抽屉）。
 
-### 调整
+### 远程会话重写（对齐 UU 4.52.0）
 
-- **键盘抽屉**：旧绿主题半透明样式改为 UU 实底 `#111114` 面板；顶部紧凑页签 输入法 / 快捷键 / 电脑键盘（80–96×32dp、选中 `#3A7BFC`、未选 `#2A2B31`），三页签共用高度（竖屏 370dp / 横屏 300dp）切换不跳动；输入框/快捷键网格/电脑键盘 49 键统一 UU 键帽与文字色；返回键先收键盘。
-- **旧会话壳退场**：`toolHost / sheetHost` 在 `buildShell()` 后隐藏保留（不删代码以降低回归风险）；浮层统一由 `sessionUi.root()` 接管。
+- **会话浮层结构**：`RemoteActivity + RemoteView + RemoteSessionUi + UuMousePanel + UuPointerPanel + RemoteKeyboardPane`；`RemoteView` 负责画面视口、手势状态机与远端绝对坐标；`RemoteSessionUi` 负责悬浮球、工具条、控制中心、二级页；不再有旧版隐藏保留的壳视图。
+- **悬浮球 → 工具条**：40dp `UuFloatingBall`（拖拽、松手 400ms 贴最近边、静置变淡）；点击展开工具条（竖屏底部一行 4 项：操作 / 键盘 / 显示桌面 / 展示所有窗口；横屏右侧竖排 4 项，3 秒自动收起）；工具条展开时隐藏悬浮球，收起且无面板/键盘/PiP 时恢复悬浮球。
+- **控制中心**：标题「控制中心」+ 右上关闭；快捷条 4 项 退出远控 / 旋转屏幕 / 声音 / 小窗模式；「操作」区页签 屏幕触控 / 鼠标指针；开关 平板触控模式 / 虚拟鼠标 / 显示鼠标按键（默认 true）；入口 显示设置 / 安全设置 / 外设 / 更多；二级页保留显示（7 档帧率 15/30/45/60/90/120/144、5 档预设 自动/省流 3M/高清 8M/超清 14M/原画 30M、自定义码率、画面缩放 适应窗口/铺满屏幕/原始比例、多显示屏）、安全（结束后锁屏 / 被控端静音）、外设（InputManager/AudioManager 实读）、更多（连接信息、自动隐藏工具栏）；横屏为右侧抽屉。
+- **RemoteView 输入模型（照搬 UU）**：屏幕触控下轻点=左键、超过 slop 直接绝对坐标左键拖动、长按 300ms 左键按下、双指轻点=右键、双指滑动=滚轮、捏合 1~4x 本地缩放、放大后双指平移；鼠标指针模式下单指按下/移动直接绝对定位本地光标（非触控板相对移动），轻点/长按拖拽/双指右键；本地 20dp 光标只在 `MODE_POINTER` 绘制（触控模式不显示多余箭头）；保留 Dashboard 预览需要的 `Input`/`setInput`/`copyFrame`/`frameWidth`/`frameHeight` 兼容接口；新增 `panelPointerAt`/`sendButtonAtCursor`/`clickAtCursor`/`sendWheel` 供浮层调用。
+- **虚拟鼠标 `UuMousePanel`**：36dp 球与 156×119dp 面板原位互斥只画一个；竖屏球贴左垂直居中、横屏贴右；点球展开时面板左上=球原位置夹紧并立即 `panelPointerAt` 同步远端光标；拖左上鼠标图标移动面板并每步发绝对坐标；左/右键先定位再按下抬起；中键映射本机协议 3（UU 内部 4）且不重新定位；滚轮按下隐藏面板显示 158dp 外框/110dp 摇杆（24dp 内边距），纵向归一化 `-1..+1` 每 50ms 发 `round(-v*120)`；关闭 X/鼠标图标只收起为球不关闭功能；松开按键/隐藏时释放按键防粘键。
+- **指针按键面板 `UuPointerPanel`（layout `dj.xml`）**：底部居中左/右 48dp 圆键（间距 20dp、bottom 80dp）、右下 24×100dp 竖向滚轮条（right 20dp、bottom 200dp）、其左侧 10dp 处 44dp 中键垂直居中；滚轮按每 5dp 位移发一格±120；全部作用于当前本地光标不重新定位；仅在鼠标指针模式且「显示鼠标按键」开启时显示。
+- **键盘抽屉 `RemoteKeyboardPane`**：从旧 Activity 整体迁出为独立抽屉（输入法 / 快捷键 / 电脑键盘三页签），沿用稳定 `EditText + InputConnectionWrapper.commitText/deleteSurroundingText/sendKeyEvent + TextWatcher` 方案和快捷键持久化 `ail_remote`，通过 `Host` 回调解制发送；返回键先收键盘。
+- **RemoteActivity 调度层**：只保留 target 解析、RemoteClient 回调（连接/首帧/重试/致命/状态/统计/toast）、连接遮罩/断线横幅/toast、PiP、全屏沉浸、键盘/输入/模式/虚拟鼠标/退出锁屏/旋转/画质缩放/快捷键桥接；`AndroidManifest.xml` 给 `RemoteActivity` 增加 `supportsPictureInPicture=true`、`resizeableActivity=true`。
+
+### 本轮实测后追加修复
+
+- **横屏工具条被裁**：竖屏 `hideRail()` 动画残留 `rail.translationY=68dp`，旋转后 `showRail()` 只重置 X 导致横屏竖排工具条第 4 项「展示所有窗口」掉出屏幕。修复：`showRail()` 取消动画并同时清零 X/Y 位移；`onOrientationChanged()` 取消动画、重置位移/透明度并收起旧 rail 后重建。
+- **触控模式误显示本地光标**：`RemoteView.onDraw` 原无条件绘制 20dp 本地光标；改为仅 `mode == MODE_POINTER` 绘制。
+- **旋转后悬浮球/工具条恢复**：`hideRail()` `withEndAction` 仅在无面板/键盘/PiP 时恢复球；`onOrientationChanged()` 重建 rail 并恢复球。
 
 ### 兼容
 
-- minSdk 26 / targetSdk 34；包名 `chinggu.pcremote`；versionCode 18；签名 v2/v3 有效。
-- 连接协议、配对短链接、画面参数下发与 v2.7.0 一致；与 Windows AILancher 2.5.3 直连实测通过。
+- minSdk 26 / targetSdk 34；包名 `chinggu.pcremote`；versionName 2.8.0 / versionCode 18；签名 v2/v3 有效。
+- 连接协议、配对短链接 `ailauncher://p/<base64url>`、画面参数下发与 Windows AILancher v2.3.0+ 一致；Windows 端本版未改动。
 
 ### 构建与验证
 
-- `& 'E:\AILancher\android-source\build.ps1'`（VersionName 2.8.0 / VersionCode 18）七步全过，三道 UI 门禁 OK（`build\notes\build-android-2.8.0.log`）；`apksigner verify` v2/v3 true；`aapt2 dump badging` versionCode 18 / versionName 2.8.0。
-- 产物：`build\android\release\AILancher-Mobile-2.8.0.apk`，528,997 字节，SHA-256 `FC9DFA281BF1730D4C78F603625E44665B3C900D93D2379FA052E324CC22EE90`；旧 2.7.0 APK 与旧版本说明已删除。
-- L2/L3（MuMu Android 15 1440×2560 + Windows 2.5.3 沙盒 51821）：会话首屏、悬浮球、竖屏/横屏工具条、控制中心根页与显示/安全/外设/更多/连接信息、旋转屏幕、虚拟鼠标面板（掌托拖动使 Windows 光标 `(2332,203)` → `(1280,635)`）、键盘三页签（切换前后 bounds 不变）均通过；证据 `build\evidence\v2.8.0\`，报告 `build\notes\测试报告-v2.8.0-UU重做.md`。
-- 文档：`02` F-03 v2.8.0 验收记录、`04` F-03 v2.8.0 设计补充、`05` 追溯补充、`06` v2.8.0 执行记录、`07` A-ADR-019、`08` 第 40 条与检查清单补录、`README.md`、`docs/00_索引.md`、`docs/versions/v2.8.0.md`；根 `README.md`、`RELEASE.md` 产物表同步。
+- `& 'E:\AILancher\android-source\build.ps1'`（VersionName 2.8.0 / VersionCode 18）七步全过，三道 UI 门禁 OK（`build\evidence\v2.8.0\build-last.log`）；`apksigner verify` v2/v3 true；`aapt2 dump badging` versionCode 18 / versionName 2.8.0。
+- 产物：`build\android\release\AILancher-Mobile-2.8.0.apk`，520,805 字节，SHA-256 `8D4B71570EA3C46275F6B7C0F99F45A76ED0D888519DE89183332C775E4D6752`；release 目录只保留 2.8.0。
+- L2/L3（MuMu Android 15 1440×2560 / 2560×1440 + 本机 Windows 远程服务 51820）：最新包实测会话首屏、竖屏底部工具条 4 项、控制中心根页、虚拟鼠标展开与把手绝对拖动（Windows 真实光标 `(0,835)` → `(1075,931)`）、鼠标指针模式 `UuPointerPanel` 与绝对定位（`(700,700)` → Windows 光标 `(700,699)`）、键盘抽屉三页签与返回键收起、旋转横屏与右侧工具条 4 项全部在屏、横屏控制中心、PiP 进入；全程无 `FATAL EXCEPTION`。证据 `build\evidence\v2.8.0\rewrite_*`，报告 `build\notes\测试报告-v2.8.0-UU重做.md`。
+- 未覆盖边界（详见测试报告）：虚拟鼠标左右/中键点击及滚轮对 Windows 窗口效果、指针面板按键与滚轮条效果、触控手势逐项、二级页逐页复核、PiP 展开回全屏未确认；真机双指与扫码未测。
+- 文档：`docs\versions\v2.8.0.md`、`CHANGELOG.md`、`02` F-03、`04` F-03 第 7 节、`05` 追溯、`06` 测试记录、`07` A-ADR-019、`08` 根因条目、根 `README.md` / `RELEASE.md` 产物表同步更新。
 - 未发布：未打 tag / push / GitHub Release / 上传资产，等待用户明确同意。

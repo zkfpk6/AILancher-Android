@@ -1,23 +1,20 @@
 package chinggu.pcremote;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.input.InputManager;
 import android.media.AudioManager;
-import android.media.AudioDeviceInfo;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.SpannableString;
-import android.text.style.UnderlineSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.InputDevice;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -29,10 +26,11 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 /**
- * 全屏远程会话外壳，结构按网易 UU 远程 4.52.0 反编译结果重做：
- * 40dp 可拖拽贴边悬浮球 → 右侧 64/72dp 竖排 4 项工具条（操作 / 键盘 / 显示桌面 / 展示所有窗口）
- * → 深色控制中心（快捷操作横条 / 操作区 / 显示·安全·外设·更多 入口）→ 各二级页。
- * 旧自研 toolHost / sheetHost 由 RemoteActivity 隐藏，本类接管全部会话浮层。
+ * UU 远程 4.52.0 会话浮层整体重写：
+ *  - 40dp 悬浮球 → 工具条（竖屏底部一行 4 项 / 横屏右侧竖排 4 项，3 秒自动收起）；
+ *  - 控制中心（操作模式、虚拟鼠标、显示鼠标按键、显示设置/安全设置/外设/更多/连接信息）；
+ *  - 屏幕触控 + 虚拟鼠标（UuMousePanel）与鼠标指针模式 + 指针按键面板（UuPointerPanel）互斥；
+ *  - 不再依赖 RemoteActivity 内部隐藏的旧 toolHost / sheetHost / keysHost。
  */
 final class RemoteSessionUi {
     private static final int PAGE_ROOT = 0;
@@ -61,14 +59,17 @@ final class RemoteSessionUi {
     private TextView sheetTitle;
     private ImageView backBtn;
     private ScrollView sheetScroll;
+    private RemoteView remote;
     private UuMousePanel mousePanel;
+    private UuPointerPanel pointerPanel;
 
     private boolean railShown;
     private boolean panelShown;
     private boolean keysShown;
     private boolean pipMode;
     private boolean mouseShown;
-    private boolean showPointerButtons;
+    private boolean pointerPanelShown;
+    private boolean showPointerButtons = true;
     private boolean autoHideToolbar = true;
     private int page = PAGE_ROOT;
 
@@ -95,70 +96,56 @@ final class RemoteSessionUi {
         catch (Exception e) { return t(zh); }
     }
 
-    RemoteSessionUi(RemoteActivity a) {
+    RemoteSessionUi(RemoteActivity a, RemoteView view) {
         act = a;
+        remote = view;
         root = new FrameLayout(a);
+        root.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.setClipChildren(false);
 
-        // 1) 右侧工具条 rail（默认隐藏）
+        // 1) 虚拟鼠标（屏幕触控模式）
+        mousePanel = new UuMousePanel(a, remote);
+        mousePanel.setVisibility(View.GONE);
+        mousePanel.setOnDismiss(new UuMousePanel.OnDismiss() {
+            @Override public void onDismiss() {
+                // UU 关闭/鼠标图标只是收起为球；功能开关仍由控制中心控制。
+                updateInputOverlays();
+            }
+        });
+        root.addView(mousePanel, fill());
+
+        // 2) 指针模式鼠标按键面板
+        pointerPanel = new UuPointerPanel(a, new UuPointerPanel.Host() {
+            @Override public void pointerButton(int button, boolean down) {
+                act.sessButtonAtCursor(button, down);
+            }
+            @Override public void pointerWheel(int dy) {
+                act.sessWheel(dy);
+            }
+            @Override public void pointerChanged() { }
+            @Override public void pointerInvalidate() { remote.invalidate(); }
+        });
+        pointerPanel.setVisibility(View.GONE);
+        root.addView(pointerPanel, fill());
+
+        // 3) 工具条 railHost
         railHost = new FrameLayout(a);
-        rail = new LinearLayout(a);
-        rail.setOrientation(LinearLayout.VERTICAL);
-        rail.setBackgroundColor(RemoteTheme.UU_TOOLBAR_BG);
-        rail.addView(railItem("操作", R.drawable.uu_ic_operation, new Runnable() {
-            @Override public void run() {
-                hideRail();
-                openPanel(PAGE_ROOT);
-            }
-        }));
-        rail.addView(railItem("键盘", R.drawable.uu_ic_keyboard, new Runnable() {
-            @Override public void run() {
-                hideRail();
-                act.sessToggleKeys();
-            }
-        }));
-        rail.addView(railItem("显示桌面", R.drawable.uu_ic_desktop, new Runnable() {
-            @Override public void run() {
-                hideRail();
-                act.sessShowDesktop();
-            }
-        }));
-        rail.addView(railItem("展示所有窗口", R.drawable.uu_ic_windows, new Runnable() {
-            @Override public void run() {
-                hideRail();
-                act.sessSwitchWindows();
-            }
-        }));
-        railHost.addView(rail, railParams());
         railHost.setVisibility(View.GONE);
+        railHost.addView(railContainer(), fill());
         root.addView(railHost, fill());
 
-        // 2) 悬浮球
+        // 4) 悬浮球
         ball = new UuFloatingBall(a);
         ball.setOnTap(new UuFloatingBall.OnTap() {
             @Override public void onTap() {
-                if (panelShown) return;
-                if (keysShown) return;
+                if (panelShown || keysShown || pipMode) return;
                 if (railShown) hideRail(); else showRail();
             }
         });
         root.addView(ball, wrapGravity(Gravity.TOP | Gravity.START));
 
-        // 3) 虚拟鼠标浮层
-        mousePanel = new UuMousePanel(a, a.sessRemoteView());
-        mousePanel.setVisibility(View.GONE);
-        mousePanel.setOnDismiss(new UuMousePanel.OnDismiss() {
-            @Override public void onDismiss() {
-                // 面板右上角关闭：虚拟鼠标与“显示鼠标按键”一起关闭
-                showPointerButtons = false;
-                mouseShown = false;
-                act.sessApplyVirtualMouse(false);
-                mousePanel.setVisibility(View.GONE);
-            }
-        });
-        root.addView(mousePanel, fill());
-
-        // 4) 控制中心
+        // 5) 控制中心
         controlHost = new FrameLayout(a);
         controlHost.setVisibility(View.GONE);
         View scrim = new View(a);
@@ -193,18 +180,16 @@ final class RemoteSessionUi {
                 else closePanel();
             }
         });
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(Ui.dp(a, 44), Ui.dp(a, 44), Gravity.START | Gravity.CENTER_VERTICAL);
-        header.addView(backBtn, blp);
+        header.addView(backBtn, new FrameLayout.LayoutParams(
+                Ui.dp(a, 44), Ui.dp(a, 44), Gravity.START | Gravity.CENTER_VERTICAL));
         sheetTitle = new TextView(a);
         sheetTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         sheetTitle.setTextColor(RemoteTheme.UU_WHITE);
-        sheetTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        sheetTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         sheetTitle.setGravity(Gravity.CENTER);
         sheetTitle.setSingleLine(true);
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER);
-        header.addView(sheetTitle, tlp);
+        header.addView(sheetTitle, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         ImageView closeBtn = new ImageView(a);
         closeBtn.setImageResource(R.drawable.uu_ic_close);
         closeBtn.setColorFilter(RemoteTheme.UU_TEXT70);
@@ -212,7 +197,8 @@ final class RemoteSessionUi {
         closeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { closePanel(); }
         });
-        header.addView(closeBtn, new FrameLayout.LayoutParams(Ui.dp(a, 44), Ui.dp(a, 44), Gravity.END | Gravity.CENTER_VERTICAL));
+        header.addView(closeBtn, new FrameLayout.LayoutParams(
+                Ui.dp(a, 44), Ui.dp(a, 44), Gravity.END | Gravity.CENTER_VERTICAL));
         sheet.addView(header);
 
         sheetScroll = new ScrollView(a);
@@ -229,48 +215,70 @@ final class RemoteSessionUi {
         controlHost.addView(sheet, sheetParams());
         root.addView(controlHost, fill());
 
+        ball.post(new Runnable() {
+            @Override public void run() { ball.placeInitial(); }
+        });
         h.postDelayed(statsTick, 1000);
+        updateInputOverlays();
     }
 
     View root() { return root; }
 
     private boolean isLandscape() {
-        return act.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        return act.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
     }
 
     private FrameLayout.LayoutParams fill() {
-        return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        return new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
     }
 
     private FrameLayout.LayoutParams wrapGravity(int gravity) {
-        return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity);
+        return new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, gravity);
     }
 
-    private FrameLayout.LayoutParams railParams() {
-        int w = Ui.dp(act, isLandscape() ? 72 : 64);
-        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.BOTTOM);
-        flp.bottomMargin = Ui.dp(act, 24);
-        return flp;
+    /* ------------------------------------------------------------ 工具条 */
+
+    private LinearLayout railContainer() {
+        if (rail != null) return rail;
+        rail = new LinearLayout(act);
+        buildRail();
+        return rail;
     }
 
-    private FrameLayout.LayoutParams sheetParams() {
-        int margin = Ui.dp(act, 6);
-        if (isLandscape()) {
-            int w = Math.min(Ui.dp(act, 420), (int) (act.getResources().getDisplayMetrics().widthPixels * 0.48f));
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
-            lp.rightMargin = margin; lp.topMargin = margin; lp.bottomMargin = margin;
-            return lp;
-        }
-        int hgt = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.76f);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, hgt, Gravity.BOTTOM);
-        return lp;
+    private void buildRail() {
+        if (rail == null) return;
+        rail.removeAllViews();
+        rail.setOrientation(isLandscape() ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        rail.setBackgroundColor(RemoteTheme.UU_TOOLBAR_BG);
+        rail.setGravity(Gravity.CENTER);
+        rail.addView(railItem("操作", R.drawable.uu_ic_operation, new Runnable() {
+            @Override public void run() { hideRail(); openPanel(PAGE_ROOT); }
+        }));
+        rail.addView(railItem("键盘", R.drawable.uu_ic_keyboard, new Runnable() {
+            @Override public void run() { hideRail(); act.sessToggleKeys(); }
+        }));
+        rail.addView(railItem("显示桌面", R.drawable.uu_ic_desktop, new Runnable() {
+            @Override public void run() { hideRail(); act.sessShowDesktop(); }
+        }));
+        rail.addView(railItem("展示所有窗口", R.drawable.uu_ic_windows, new Runnable() {
+            @Override public void run() { hideRail(); act.sessSwitchWindows(); }
+        }));
     }
 
     private View railItem(String label, int icon, final Runnable action) {
         LinearLayout item = new LinearLayout(act);
-        item.setOrientation(LinearLayout.VERTICAL);
+        item.setOrientation(isLandscape() ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        if (!isLandscape()) {
+            item.setOrientation(LinearLayout.VERTICAL);
+        }
         item.setGravity(Gravity.CENTER);
-        item.setPadding(Ui.dp(act, 2), Ui.dp(act, 10), Ui.dp(act, 2), Ui.dp(act, 10));
+        if (isLandscape()) {
+            item.setPadding(Ui.dp(act, 2), Ui.dp(act, 10), Ui.dp(act, 2), Ui.dp(act, 10));
+        } else {
+            item.setPadding(Ui.dp(act, 4), Ui.dp(act, 8), Ui.dp(act, 4), Ui.dp(act, 6));
+        }
         ImageView iv = new ImageView(act);
         iv.setImageResource(icon);
         iv.setColorFilter(RemoteTheme.UU_WHITE);
@@ -278,14 +286,15 @@ final class RemoteSessionUi {
         item.addView(iv, new LinearLayout.LayoutParams(Ui.dp(act, 24), Ui.dp(act, 24)));
         TextView tv = new TextView(act);
         tv.setText(t(label));
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, isLandscape() ? 9f : 10f);
         tv.setTextColor(RemoteTheme.UU_WHITE);
         tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(!isLandscape());
         tv.setMaxLines(2);
         tv.setIncludeFontPadding(false);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.topMargin = Ui.dp(act, 5);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = isLandscape() ? Ui.dp(act, 5) : Ui.dp(act, 4);
         item.addView(tv, tlp);
         Ui.press(item, Ui.round(act, Color.TRANSPARENT, 4, 0, 0));
         item.setOnClickListener(new View.OnClickListener() {
@@ -294,22 +303,68 @@ final class RemoteSessionUi {
                 action.run();
             }
         });
-        item.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 76)));
+        if (isLandscape()) {
+            item.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 76)));
+        } else {
+            item.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(act, 68), 1f));
+        }
         return item;
     }
 
-    /* ------------------------------------------------------------ 悬浮球 / 工具条 */
+    private FrameLayout.LayoutParams railParams() {
+        if (isLandscape()) {
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                    Ui.dp(act, 72), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.BOTTOM);
+            flp.bottomMargin = Ui.dp(act, 24);
+            flp.rightMargin = Ui.dp(act, 6);
+            return flp;
+        }
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 68), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        flp.bottomMargin = Ui.dp(act, 12);
+        flp.leftMargin = Ui.dp(act, 12);
+        flp.rightMargin = Ui.dp(act, 12);
+        return flp;
+    }
+
+    private FrameLayout.LayoutParams sheetParams() {
+        int margin = Ui.dp(act, 6);
+        if (isLandscape()) {
+            int w = Math.min(Ui.dp(act, 420),
+                    (int) (act.getResources().getDisplayMetrics().widthPixels * 0.48f));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    w, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+            lp.rightMargin = margin; lp.topMargin = margin; lp.bottomMargin = margin;
+            return lp;
+        }
+        int hgt = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.76f);
+        return new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, hgt, Gravity.BOTTOM);
+    }
 
     private void showRail() {
         if (railShown || panelShown || keysShown || pipMode) return;
-        railShown = true;
+        if (rail.getParent() instanceof ViewGroup) {
+            ((ViewGroup) rail.getParent()).removeView(rail);
+        }
+        buildRail();
         rail.setLayoutParams(railParams());
+        railHost.addView(rail);
         railHost.setVisibility(View.VISIBLE);
-        int w = Ui.dp(act, isLandscape() ? 72 : 64);
-        rail.setTranslationX(w);
+        ball.setVisibility(View.GONE);
+        rail.animate().cancel();
+        rail.setTranslationX(0f);
+        rail.setTranslationY(0f);
         rail.setAlpha(0f);
-        rail.animate().translationX(0f).alpha(1f).setDuration(160).start();
+        if (isLandscape()) {
+            rail.setTranslationX(Ui.dp(act, 72));
+            rail.animate().translationX(0f).alpha(1f).setDuration(160).start();
+        } else {
+            rail.setTranslationY(Ui.dp(act, 68));
+            rail.animate().translationY(0f).alpha(1f).setDuration(160).start();
+        }
+        railShown = true;
         h.removeCallbacks(hideRailTask);
         if (autoHideToolbar) h.postDelayed(hideRailTask, 3000);
     }
@@ -318,20 +373,34 @@ final class RemoteSessionUi {
         if (!railShown) return;
         railShown = false;
         h.removeCallbacks(hideRailTask);
-        final int w = Ui.dp(act, isLandscape() ? 72 : 64);
-        rail.animate().translationX(w).alpha(0f).setDuration(140)
-                .withEndAction(new Runnable() {
-                    @Override public void run() {
-                        if (!railShown) railHost.setVisibility(View.GONE);
-                    }
-                }).start();
+        if (isLandscape()) {
+            rail.animate().translationX(Ui.dp(act, 72)).alpha(0f).setDuration(140)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            if (!railShown) railHost.setVisibility(View.GONE);
+                            if (!railShown && !panelShown && !keysShown && !pipMode) {
+                                ball.setVisibility(View.VISIBLE);
+                            }
+                        }
+                    }).start();
+        } else {
+            rail.animate().translationY(Ui.dp(act, 68)).alpha(0f).setDuration(140)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            if (!railShown) railHost.setVisibility(View.GONE);
+                            if (!railShown && !panelShown && !keysShown && !pipMode) {
+                                ball.setVisibility(View.VISIBLE);
+                            }
+                        }
+                    }).start();
+        }
     }
 
     void onVideoTouched() {
         if (railShown) hideRail();
     }
 
-    /* ------------------------------------------------------------ 控制中心开合 */
+    /* ------------------------------------------------------------ 控制中心 */
 
     void openPanel(int target) {
         if (keysShown) act.sessHideKeysNow();
@@ -339,7 +408,7 @@ final class RemoteSessionUi {
         panelShown = true;
         page = target;
         ball.setVisibility(View.GONE);
-        if (mouseShown) { mousePanel.setVisibility(View.GONE); mouseShown = false; }
+        updateInputOverlays();
         controlHost.setVisibility(View.VISIBLE);
         renderPage();
         if (isLandscape()) {
@@ -358,17 +427,16 @@ final class RemoteSessionUi {
         panelShown = false;
         controlHost.setVisibility(View.GONE);
         if (!keysShown && !pipMode) ball.setVisibility(View.VISIBLE);
-        updateMouseVisibility(false);
+        updateInputOverlays();
     }
 
     boolean handleBack() {
+        if (railShown) { hideRail(); return true; }
         if (!panelShown) return false;
         if (page != PAGE_ROOT) { page = PAGE_ROOT; renderPage(); }
         else closePanel();
         return true;
     }
-
-    /* ------------------------------------------------------------ 键盘 / 屏幕方向 / PiP 同步 */
 
     void syncKeys(boolean shown) {
         keysShown = shown;
@@ -379,14 +447,23 @@ final class RemoteSessionUi {
                 controlHost.setVisibility(View.GONE);
             }
             ball.setVisibility(View.GONE);
-            if (mouseShown) { mousePanel.setVisibility(View.GONE); mouseShown = false; }
         } else if (!pipMode) {
             if (!panelShown) ball.setVisibility(View.VISIBLE);
-            updateMouseVisibility(false);
         }
+        updateInputOverlays();
     }
 
     void onOrientationChanged() {
+        h.removeCallbacks(hideRailTask);
+        rail.animate().cancel();
+        if (railShown) {
+            railShown = false;
+            railHost.setVisibility(View.GONE);
+        }
+        rail.setTranslationX(0f);
+        rail.setTranslationY(0f);
+        rail.setAlpha(1f);
+        buildRail();
         rail.setLayoutParams(railParams());
         railHost.setVisibility(railShown ? View.VISIBLE : View.GONE);
         sheet.setLayoutParams(sheetParams());
@@ -396,6 +473,7 @@ final class RemoteSessionUi {
         ball.post(new Runnable() {
             @Override public void run() { ball.placeInitial(); }
         });
+        updateInputOverlays();
     }
 
     void setPipMode(boolean inPip) {
@@ -404,25 +482,32 @@ final class RemoteSessionUi {
             hideRail();
             if (panelShown) closePanel();
             ball.setVisibility(View.GONE);
-            if (mouseShown) { mousePanel.setVisibility(View.GONE); mouseShown = false; }
         } else if (!keysShown) {
             ball.setVisibility(View.VISIBLE);
-            updateMouseVisibility(false);
         }
+        updateInputOverlays();
     }
 
     void onDestroy() {
         h.removeCallbacksAndMessages(null);
     }
 
-    /* ------------------------------------------------------------ 虚拟鼠标 */
+    /** 控制中心里切换模式或开关后由 Activity 回调，立即同步两个输入浮层互斥显示。 */
+    void onModeChanged() {
+        updateInputOverlays();
+    }
 
-    private void updateMouseVisibility(boolean allowPanelClose) {
-        boolean want = !keysShown && !panelShown && !pipMode && (act.sessVirtualMouse() || (act.sessPointerMode() && showPointerButtons));
-        if (want) {
+    boolean showPointerButtons() { return showPointerButtons; }
+
+    /* ------------------------------------------------------------ 输入浮层显隐 */
+
+    private void updateInputOverlays() {
+        boolean base = !keysShown && !panelShown && !pipMode;
+        boolean wantMouse = base && act.sessVirtualMouse() && !act.sessPointerMode();
+        boolean wantPointerPanel = base && act.sessPointerMode() && showPointerButtons;
+        if (wantMouse) {
             if (!mouseShown) {
                 mousePanel.resetPosition();
-                mousePanel.setExpanded(false);
             }
             mousePanel.setVisibility(View.VISIBLE);
             mouseShown = true;
@@ -430,6 +515,14 @@ final class RemoteSessionUi {
             if (mouseShown) mousePanel.setVisibility(View.GONE);
             mouseShown = false;
         }
+        if (wantPointerPanel) {
+            pointerPanel.setVisibility(View.VISIBLE);
+            pointerPanelShown = true;
+        } else {
+            if (pointerPanelShown) pointerPanel.setVisibility(View.GONE);
+            pointerPanelShown = false;
+        }
+        remote.setVirtualMouseActive(act.sessVirtualMouse() && !act.sessPointerMode());
     }
 
     /* ------------------------------------------------------------ 页面渲染 */
@@ -513,8 +606,8 @@ final class RemoteSessionUi {
         item.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { action.run(); }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(act, 68), ViewGroup.LayoutParams.WRAP_CONTENT);
-        item.setLayoutParams(lp);
+        item.setLayoutParams(new LinearLayout.LayoutParams(
+                Ui.dp(act, 68), ViewGroup.LayoutParams.WRAP_CONTENT));
         return item;
     }
 
@@ -566,7 +659,8 @@ final class RemoteSessionUi {
             dlp.topMargin = Ui.dp(act, 3);
             col.addView(d, dlp);
         }
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         clp.rightMargin = Ui.dp(act, 12);
         row.addView(col, clp);
         final UuSwitch sw = new UuSwitch(act);
@@ -596,9 +690,9 @@ final class RemoteSessionUi {
     /* ------------------------------------------------------------ 根页 */
 
     private void buildRoot() {
-        sheetTitle.setText(t("操作"));
+        sheetTitle.setText(t("控制中心"));
 
-        // 快捷操作横条（UU c7：退出远控 / 旋转屏幕 / 声音 / 小窗模式）
+        // 快捷操作横条
         LinearLayout stripCard = card();
         stripCard.setPadding(Ui.dp(act, 2), Ui.dp(act, 2), Ui.dp(act, 2), Ui.dp(act, 2));
         HorizontalScrollView hsv = new HorizontalScrollView(act);
@@ -606,25 +700,16 @@ final class RemoteSessionUi {
         LinearLayout strip = new LinearLayout(act);
         strip.setOrientation(LinearLayout.HORIZONTAL);
         strip.addView(quickItem("退出远控", R.drawable.ic_close, new Runnable() {
-            @Override public void run() {
-                closePanel();
-                act.sessExit();
-            }
+            @Override public void run() { closePanel(); act.sessExit(); }
         }));
         strip.addView(quickItem("旋转屏幕", R.drawable.ic_refresh, new Runnable() {
-            @Override public void run() {
-                closePanel();
-                act.sessRotate();
-            }
+            @Override public void run() { closePanel(); act.sessRotate(); }
         }));
         strip.addView(quickItem("声音", R.drawable.ic_volume, new Runnable() {
             @Override public void run() { act.sessToggleHostMute(); }
         }));
         strip.addView(quickItem("小窗模式", R.drawable.ic_window, new Runnable() {
-            @Override public void run() {
-                closePanel();
-                act.sessEnterPip();
-            }
+            @Override public void run() { closePanel(); act.sessEnterPip(); }
         }));
         hsv.addView(strip, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -632,16 +717,19 @@ final class RemoteSessionUi {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         sheetBody.addView(stripCard);
 
-        // 操作区（UU a4/db：屏幕触控/鼠标指针 + 平板触控模式/虚拟鼠标/显示鼠标按键）
+        // 操作区
         sheetBody.addView(sectionLabel("操作"));
         UuTabStrip modes = new UuTabStrip(act, RemoteTheme.UU_SUB, 8);
         modes.setTabs(new String[]{t("屏幕触控"), t("鼠标指针")}, null,
                 act.sessPointerMode() ? 1 : 0, new UuTabStrip.OnPick() {
                     @Override public void onPick(int index) {
                         boolean on = index == 1;
+                        if (on) {
+                            act.sessApplyVirtualMouse(false);
+                        }
                         act.sessSetPointerMode(on);
-                        updateMouseVisibility(false);
-                        if (on && showPointerButtons) { closePanel(); }
+                        updateInputOverlays();
+                        if (on && showPointerButtons) closePanel();
                         else renderPage();
                     }
                 });
@@ -656,43 +744,38 @@ final class RemoteSessionUi {
                     }
                 }));
         ops.addView(hline());
-        ops.addView(switchRow("虚拟鼠标", "在屏幕上显示可拖动的鼠标按键浮层。",
+        ops.addView(switchRow("虚拟鼠标", "在选中的屏幕触控模式下显示可拖动的鼠标按键球，点击展开面板。",
                 act.sessVirtualMouse(), new UuSwitch.OnChange() {
                     @Override public void onChanged(UuSwitch v, boolean checked, boolean fromUser) {
-                        act.sessApplyVirtualMouse(checked);
-                        if (checked) {
-                            closePanel();
-                        } else {
-                            updateMouseVisibility(false);
-                            renderPage();
+                        if (checked && act.sessPointerMode()) {
+                            act.sessSetPointerMode(false);
                         }
+                        act.sessApplyVirtualMouse(checked);
+                        updateInputOverlays();
+                        if (checked) closePanel();
+                        else renderPage();
                     }
                 }));
         ops.addView(hline());
-        ops.addView(switchRow("显示鼠标按键", "开启鼠标指针模式时，自动显示鼠标按键浮层。",
+        ops.addView(switchRow("显示鼠标按键", "鼠标指针模式下显示左/右/中键与滚轮条。",
                 showPointerButtons, new UuSwitch.OnChange() {
                     @Override public void onChanged(UuSwitch v, boolean checked, boolean fromUser) {
                         showPointerButtons = checked;
-                        if (checked && !act.sessPointerMode()) {
-                            showPointerButtons = false;
-                            v.setCheckedSilent(false);
-                            act.sessToast("请先选择鼠标指针模式");
-                            return;
-                        }
-                        updateMouseVisibility(false);
-                        if (checked) closePanel();
+                        updateInputOverlays();
+                        if (checked && act.sessPointerMode()) closePanel();
+                        else renderPage();
                     }
                 }));
         LinearLayout.LayoutParams opslp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                opslp.topMargin = Ui.dp(act, 10);
+        opslp.topMargin = Ui.dp(act, 10);
         sheetBody.addView(ops, opslp);
 
-        // 四个入口（UU cn：显示 / 安全 / 外设 / 更多）
+        // 入口卡片（UU 控制中心横向菜单列表：显示设置 / 安全设置 / 外设 / 更多）
         LinearLayout menu = card();
-        menu.addView(navRow("显示", displaySummary(), R.drawable.uu_ic_display, PAGE_DISPLAY));
+        menu.addView(navRow("显示设置", displaySummary(), R.drawable.uu_ic_display, PAGE_DISPLAY));
         menu.addView(hline());
-        menu.addView(navRow("安全", safetySummary(), R.drawable.uu_ic_safety, PAGE_SAFETY));
+        menu.addView(navRow("安全设置", safetySummary(), R.drawable.uu_ic_safety, PAGE_SAFETY));
         menu.addView(hline());
         menu.addView(navRow("外设", periphSummary(), R.drawable.uu_ic_periph, PAGE_PERIPH));
         menu.addView(hline());
@@ -728,7 +811,7 @@ final class RemoteSessionUi {
     /* ------------------------------------------------------------ 显示页 */
 
     private void buildDisplay() {
-        sheetTitle.setText(t("显示"));
+        sheetTitle.setText(t("显示设置"));
         StreamSettings s = act.sessStream();
 
         sheetBody.addView(sectionLabel("帧率与画面"));
@@ -754,27 +837,27 @@ final class RemoteSessionUi {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 48)));
 
         boolean custom = act.sessDisplayTab() == 1;
-        int modeSel = custom ? 1 : 0;
         UuTabStrip mode = new UuTabStrip(act, RemoteTheme.UU_SUB, 8);
-        mode.setTabs(new String[]{t("预设画质"), t("自定义码率")}, null, modeSel, new UuTabStrip.OnPick() {
-            @Override public void onPick(int index) {
-                StreamSettings st = act.sessStream();
-                act.sessSetDisplayTab(index);
-                if (index == 0) {
-                    if (!isPresetKbps(st.kbps) || !st.adaptive && st.kbps == 0) {
-                        st.adaptive = true;
-                        st.kbps = 0;
-                        st.height = 1080;
+        mode.setTabs(new String[]{t("预设画质"), t("自定义码率")}, null, custom ? 1 : 0,
+                new UuTabStrip.OnPick() {
+                    @Override public void onPick(int index) {
+                        StreamSettings st = act.sessStream();
+                        act.sessSetDisplayTab(index);
+                        if (index == 0) {
+                            if (!isPresetKbps(st.kbps) || !st.adaptive && st.kbps == 0) {
+                                st.adaptive = true;
+                                st.kbps = 0;
+                                st.height = 1080;
+                            }
+                        } else {
+                            st.adaptive = false;
+                            if (st.kbps <= 0 || isPresetKbps(st.kbps)) st.kbps = 10500;
+                            st.height = RemoteActivity.resolveHeight(st.kbps, st.height);
+                        }
+                        act.sessSaveAndPush();
+                        renderPage();
                     }
-                } else {
-                    st.adaptive = false;
-                    if (st.kbps <= 0 || isPresetKbps(st.kbps)) st.kbps = 10500;
-                    st.height = RemoteActivity.resolveHeight(st.kbps, st.height);
-                }
-                act.sessSaveAndPush();
-                renderPage();
-            }
-        });
+                });
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 48));
         mlp.topMargin = Ui.dp(act, 10);
@@ -848,9 +931,7 @@ final class RemoteSessionUi {
             final Runnable refresh = new Runnable() {
                 @Override public void run() {
                     int kb = 500 + bitrateBar.getProgress() * 500;
-                    if (bitrateValue != null) {
-                        bitrateValue.setText(tf("目标码率：%.1f Mbps", kb / 1000.0));
-                    }
+                    if (bitrateValue != null) bitrateValue.setText(tf("目标码率：%.1f Mbps", kb / 1000.0));
                     if (trafficHint != null) {
                         trafficHint.setText(tf("使用流量时，预估消耗：%s/分钟", (kb * 60 / 8 / 1024) + " MB"));
                     }
@@ -884,7 +965,6 @@ final class RemoteSessionUi {
         }
         sheetBody.addView(trafficHint);
 
-        // 画面缩放（真实能力：RemoteView 适应 / 铺满 / 原始比例）
         sheetBody.addView(sectionLabel("画面缩放"));
         UuTabStrip scale = new UuTabStrip(act, RemoteTheme.UU_SUB, 8);
         scale.setTabs(new String[]{t("适应窗口"), t("铺满屏幕"), t("原始比例")}, null,
@@ -897,7 +977,6 @@ final class RemoteSessionUi {
         sheetBody.addView(scale, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 48)));
 
-        // 多显示屏管理
         sheetBody.addView(sectionLabel("多显示屏管理"));
         LinearLayout disp = card();
         LinearLayout screenRow = new LinearLayout(act);
@@ -917,8 +996,7 @@ final class RemoteSessionUi {
         sd.setPadding(0, Ui.dp(act, 1), 0, 0);
         scol.addView(sd);
         screenRow.addView(scol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView cur = tx("当前", 12f, RemoteTheme.UU_BLUE, false);
-        screenRow.addView(cur);
+        screenRow.addView(tx("当前", 12f, RemoteTheme.UU_BLUE, false));
         disp.addView(screenRow);
         sheetBody.addView(disp);
         sheetBody.addView(vgap(12));
@@ -929,10 +1007,10 @@ final class RemoteSessionUi {
         return false;
     }
 
-    /* ------------------------------------------------------------ 安全页 */
+    /* ------------------------------------------------------------ 安全 / 外设 / 更多 / 连接信息 */
 
     private void buildSafety() {
-        sheetTitle.setText(t("安全"));
+        sheetTitle.setText(t("安全设置"));
         LinearLayout c = card();
         c.addView(switchRow("远程结束后，被控端锁屏", "退出远程控制时，自动发送 Win+L 锁定被控端。",
                 act.sessLockOnEnd(), new UuSwitch.OnChange() {
@@ -951,13 +1029,12 @@ final class RemoteSessionUi {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.topMargin = Ui.dp(act, 6);
         sheetBody.addView(c, clp);
-        TextView hint = tx("为了您的隐私安全，建议在公共场合连接时注意周围环境，不要泄露连接码。", 11f, RemoteTheme.UU_TEXT40, false);
+        TextView hint = tx("为了您的隐私安全，建议在公共场合连接时注意周围环境，不要泄露连接码。",
+                11f, RemoteTheme.UU_TEXT40, false);
         hint.setLineSpacing(Ui.dp(act, 3), 1f);
         hint.setPadding(Ui.dp(act, 4), Ui.dp(act, 14), Ui.dp(act, 4), 0);
         sheetBody.addView(hint);
     }
-
-    /* ------------------------------------------------------------ 外设页 */
 
     private int[] periphCounts() {
         int kb = 0, mouse = 0, pad = 0, mic = 0;
@@ -1001,7 +1078,8 @@ final class RemoteSessionUi {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(act, 6);
         sheetBody.addView(pc, lp);
-        TextView hint = tx("显示当前手机已连接的输入设备；远程画面操作仍由触控与虚拟鼠标完成。", 11f, RemoteTheme.UU_TEXT40, false);
+        TextView hint = tx("显示当前手机已连接的输入设备；远程画面操作仍由触控与虚拟鼠标完成。",
+                11f, RemoteTheme.UU_TEXT40, false);
         hint.setLineSpacing(Ui.dp(act, 3), 1f);
         hint.setPadding(Ui.dp(act, 4), Ui.dp(act, 14), Ui.dp(act, 4), 0);
         sheetBody.addView(hint);
@@ -1015,12 +1093,10 @@ final class RemoteSessionUi {
         row.setPadding(Ui.dp(act, 13), Ui.dp(act, 10), Ui.dp(act, 13), Ui.dp(act, 10));
         row.addView(tx(label, 13f, RemoteTheme.UU_WHITE, false),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView st = tx(on ? "已连接" : "未连接", 12f, on ? RemoteTheme.UU_BLUE : RemoteTheme.UU_TEXT50, false);
-        row.addView(st);
+        row.addView(tx(on ? "已连接" : "未连接", 12f,
+                on ? RemoteTheme.UU_BLUE : RemoteTheme.UU_TEXT50, false));
         return row;
     }
-
-    /* ------------------------------------------------------------ 更多页 / 连接信息 */
 
     private void buildMore() {
         sheetTitle.setText(t("更多"));
@@ -1072,7 +1148,7 @@ final class RemoteSessionUi {
     }
 
     private void refreshStats() {
-        final String[] vals = new String[7];
+        String[] vals = new String[7];
         vals[0] = act.sessConnected() ? t("已连接") : t("连接中");
         int rtt = act.sessLastRtt();
         vals[1] = rtt > 0 ? rtt + " ms" : "—";
