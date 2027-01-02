@@ -27,7 +27,7 @@ import android.widget.Toast;
  * 远程会话 Activity（整体重写版）。
  *
  * 这里只做生命周期、连接和输入互斥调度：
- *  - ScreenSurfaceView：画面视口 + UU 手势状态机（触控/指针模式、300ms 长按、双指右键/滚轮/缩放）；
+ *  - ScreenSurfaceView：画面视口 + 参考 手势状态机（触控/指针模式、300ms 长按、双指右键/滚轮/缩放）；
  *  - ScreenOverlay：悬浮球、工具条、控制中心、虚拟鼠标球与指针按键面板；
  *  - ScreenKeyboardController：输入法/快捷键/电脑键盘抽屉；
  *  - RemoteClient：网络连接与 JSON 输入协议。
@@ -95,7 +95,7 @@ public class ScreenActivity extends BaseActivity implements RemoteClient.Listene
                 == Configuration.ORIENTATION_LANDSCAPE;
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(UuTheme.CANVAS);
+        root.setBackgroundColor(RemoteTheme.CANVAS);
 
         view = new ScreenSurfaceView(this, this);
         view.setPointerMode(pointerMode);
@@ -158,8 +158,8 @@ public class ScreenActivity extends BaseActivity implements RemoteClient.Listene
     /* ------------------------------------------------------------ 状态提示层 */
 
     private View buildToast() {
-        toastText = Ui.centered(this, "", 12, UuTheme.TEXT, false);
-        toastText.setBackground(Ui.round(this, UuTheme.TOAST_BG, 12, UuTheme.BORDER, 1));
+        toastText = Ui.centered(this, "", 12, RemoteTheme.TEXT, false);
+        toastText.setBackground(Ui.round(this, RemoteTheme.TOAST_BG, 12, RemoteTheme.BORDER, 1));
         toastText.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
         toastText.setAlpha(0f);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
@@ -171,8 +171,8 @@ public class ScreenActivity extends BaseActivity implements RemoteClient.Listene
     }
 
     private View buildConnBanner() {
-        connBanner = Ui.centered(this, "", 12, UuTheme.TEXT, true);
-        connBanner.setBackground(Ui.round(this, UuTheme.CONN_BANNER_BG, 999, UuTheme.BORDER, 1));
+        connBanner = Ui.centered(this, "", 12, RemoteTheme.TEXT, true);
+        connBanner.setBackground(Ui.round(this, RemoteTheme.CONN_BANNER_BG, 999, RemoteTheme.BORDER, 1));
         connBanner.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
         connBanner.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
@@ -187,20 +187,20 @@ public class ScreenActivity extends BaseActivity implements RemoteClient.Listene
         overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
         overlay.setGravity(Gravity.CENTER);
-        overlay.setBackgroundColor(UuTheme.SCRIM);
+        overlay.setBackgroundColor(RemoteTheme.SCRIM);
         ProgressBar bar = new ProgressBar(this);
         bar.setIndeterminateDrawable(getResources().getDrawable(
                 android.R.drawable.progress_indeterminate_horizontal));
-        bar.getIndeterminateDrawable().setColorFilter(UuTheme.PRIMARY,
+        bar.getIndeterminateDrawable().setColorFilter(RemoteTheme.PRIMARY,
                 android.graphics.PorterDuff.Mode.SRC_IN);
         bar.setIndeterminate(true);
         overlay.addView(bar, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 6)));
-        overlayText = Ui.centered(this, "连接中…", 14, UuTheme.TEXT, true);
+        overlayText = Ui.centered(this, "连接中…", 14, RemoteTheme.TEXT, true);
         overlayText.setPadding(0, Ui.dp(this, 14), 0, 0);
         overlay.addView(overlayText);
         TextView hint = Ui.centered(this,
                 "轻点=单击 · 长按/拖动=左键拖拽 · 双指轻点=右键 · 双指滑动=滚轮 · 捏合=缩放",
-                11, UuTheme.MUTED, false);
+                11, RemoteTheme.MUTED, false);
         hint.setPadding(0, Ui.dp(this, 8), 0, 0);
         overlay.addView(hint);
         overlay.setLayoutParams(new FrameLayout.LayoutParams(

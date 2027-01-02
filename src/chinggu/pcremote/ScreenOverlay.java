@@ -26,7 +26,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 /**
- * UU 远程 4.52.0 会话浮层整体重写：
+ * 参考远程会话 会话浮层整体重写：
  *  - 40dp 悬浮球 → 工具条（竖屏底部一行 4 项 / 横屏右侧竖排 4 项，3 秒自动收起）；
  *  - 控制中心（操作模式、虚拟鼠标、显示鼠标按键、显示设置/安全设置/外设/更多/连接信息）；
  *  - 屏幕触控 + 虚拟鼠标（VirtualMousePanelController）与鼠标指针模式 + 指针按键面板（PointerMouseController）互斥；
@@ -109,7 +109,7 @@ final class ScreenOverlay {
         mousePanel.setVisibility(View.GONE);
         mousePanel.setOnDismiss(new VirtualMousePanelController.OnDismiss() {
             @Override public void onDismiss() {
-                // UU 关闭/鼠标图标只是收起为球；功能开关仍由控制中心控制。
+                // 参考 关闭/鼠标图标只是收起为球；功能开关仍由控制中心控制。
                 updateInputOverlays();
             }
         });
@@ -149,7 +149,7 @@ final class ScreenOverlay {
         controlHost = new FrameLayout(a);
         controlHost.setVisibility(View.GONE);
         View scrim = new View(a);
-        scrim.setBackgroundColor(UuTheme.UU_SCRIM);
+        scrim.setBackgroundColor(RemoteTheme.参考_SCRIM);
         scrim.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { closePanel(); }
         });
@@ -157,7 +157,7 @@ final class ScreenOverlay {
         sheet = new LinearLayout(a);
         sheet.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable sheetBg = new GradientDrawable();
-        sheetBg.setColor(UuTheme.UU_PANEL);
+        sheetBg.setColor(RemoteTheme.参考_PANEL);
         if (isLandscape()) {
             float r = Ui.dp(a, 12);
             sheetBg.setCornerRadii(new float[]{r, r, 0, 0, 0, 0, r, r});
@@ -171,8 +171,8 @@ final class ScreenOverlay {
         header.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 44)));
         backBtn = new ImageView(a);
-        backBtn.setImageResource(R.drawable.uu_ic_back);
-        backBtn.setColorFilter(UuTheme.UU_WHITE);
+        backBtn.setImageResource(R.drawable.rem_ic_back);
+        backBtn.setColorFilter(RemoteTheme.参考_WHITE);
         backBtn.setPadding(Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12));
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -184,15 +184,15 @@ final class ScreenOverlay {
                 Ui.dp(a, 44), Ui.dp(a, 44), Gravity.START | Gravity.CENTER_VERTICAL));
         sheetTitle = new TextView(a);
         sheetTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        sheetTitle.setTextColor(UuTheme.UU_WHITE);
+        sheetTitle.setTextColor(RemoteTheme.参考_WHITE);
         sheetTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         sheetTitle.setGravity(Gravity.CENTER);
         sheetTitle.setSingleLine(true);
         header.addView(sheetTitle, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         ImageView closeBtn = new ImageView(a);
-        closeBtn.setImageResource(R.drawable.uu_ic_close);
-        closeBtn.setColorFilter(UuTheme.UU_TEXT70);
+        closeBtn.setImageResource(R.drawable.rem_ic_close);
+        closeBtn.setColorFilter(RemoteTheme.参考_TEXT70);
         closeBtn.setPadding(Ui.dp(a, 13), Ui.dp(a, 13), Ui.dp(a, 13), Ui.dp(a, 13));
         closeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { closePanel(); }
@@ -251,18 +251,18 @@ final class ScreenOverlay {
         if (rail == null) return;
         rail.removeAllViews();
         rail.setOrientation(isLandscape() ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        rail.setBackgroundColor(UuTheme.UU_TOOLBAR_BG);
+        rail.setBackgroundColor(RemoteTheme.参考_TOOLBAR_BG);
         rail.setGravity(Gravity.CENTER);
-        rail.addView(railItem("操作", R.drawable.uu_ic_operation, new Runnable() {
+        rail.addView(railItem("操作", R.drawable.rem_ic_operation, new Runnable() {
             @Override public void run() { hideRail(); openPanel(PAGE_ROOT); }
         }));
-        rail.addView(railItem("键盘", R.drawable.uu_ic_keyboard, new Runnable() {
+        rail.addView(railItem("键盘", R.drawable.rem_ic_keyboard, new Runnable() {
             @Override public void run() { hideRail(); act.sessToggleKeys(); }
         }));
-        rail.addView(railItem("显示桌面", R.drawable.uu_ic_desktop, new Runnable() {
+        rail.addView(railItem("显示桌面", R.drawable.rem_ic_desktop, new Runnable() {
             @Override public void run() { hideRail(); act.sessShowDesktop(); }
         }));
-        rail.addView(railItem("展示所有窗口", R.drawable.uu_ic_windows, new Runnable() {
+        rail.addView(railItem("展示所有窗口", R.drawable.rem_ic_windows, new Runnable() {
             @Override public void run() { hideRail(); act.sessSwitchWindows(); }
         }));
     }
@@ -281,13 +281,13 @@ final class ScreenOverlay {
         }
         ImageView iv = new ImageView(act);
         iv.setImageResource(icon);
-        iv.setColorFilter(UuTheme.UU_WHITE);
+        iv.setColorFilter(RemoteTheme.参考_WHITE);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         item.addView(iv, new LinearLayout.LayoutParams(Ui.dp(act, 24), Ui.dp(act, 24)));
         TextView tv = new TextView(act);
         tv.setText(t(label));
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, isLandscape() ? 9f : 10f);
-        tv.setTextColor(UuTheme.UU_WHITE);
+        tv.setTextColor(RemoteTheme.参考_WHITE);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(!isLandscape());
         tv.setMaxLines(2);
@@ -567,7 +567,7 @@ final class ScreenOverlay {
 
     private View hline() {
         View v = new View(act);
-        v.setBackgroundColor(UuTheme.UU_DIVIDER);
+        v.setBackgroundColor(RemoteTheme.参考_DIVIDER);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(act, 0.5f)));
         lp.leftMargin = Ui.dp(act, 12);
@@ -579,12 +579,12 @@ final class ScreenOverlay {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(act);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(Ui.round(act, UuTheme.UU_CARD, 8, 0, 0));
+        c.setBackground(Ui.round(act, RemoteTheme.参考_CARD, 8, 0, 0));
         return c;
     }
 
     private TextView sectionLabel(String zh) {
-        TextView tv = tx(zh, 12f, UuTheme.UU_TEXT50, false);
+        TextView tv = tx(zh, 12f, RemoteTheme.参考_TEXT50, false);
         tv.setPadding(Ui.dp(act, 2), Ui.dp(act, 14), 0, Ui.dp(act, 8));
         return tv;
     }
@@ -594,8 +594,8 @@ final class ScreenOverlay {
         item.setOrientation(LinearLayout.VERTICAL);
         item.setGravity(Gravity.CENTER);
         item.setPadding(Ui.dp(act, 4), Ui.dp(act, 8), Ui.dp(act, 4), Ui.dp(act, 8));
-        item.addView(img(icon, 24, UuTheme.UU_WHITE));
-        TextView tv = tx(label, 9f, UuTheme.UU_WHITE, false);
+        item.addView(img(icon, 24, RemoteTheme.参考_WHITE));
+        TextView tv = tx(label, 9f, RemoteTheme.参考_WHITE, false);
         tv.setGravity(Gravity.CENTER);
         tv.setSingleLine(true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
@@ -619,11 +619,11 @@ final class ScreenOverlay {
         row.setPadding(Ui.dp(act, 13), Ui.dp(act, 10), Ui.dp(act, 12), Ui.dp(act, 10));
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(act, 18), Ui.dp(act, 18));
         ilp.rightMargin = Ui.dp(act, 11);
-        row.addView(img(icon, 18, UuTheme.UU_WHITE), ilp);
+        row.addView(img(icon, 18, RemoteTheme.参考_WHITE), ilp);
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(tx(title, 13f, UuTheme.UU_WHITE, false));
-        TextView d = tx(desc, 12f, UuTheme.UU_TEXT70, false);
+        col.addView(tx(title, 13f, RemoteTheme.参考_WHITE, false));
+        TextView d = tx(desc, 12f, RemoteTheme.参考_TEXT70, false);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         dlp.topMargin = Ui.dp(act, 1);
@@ -631,7 +631,7 @@ final class ScreenOverlay {
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.dp(act, 12), Ui.dp(act, 12));
         clp.leftMargin = Ui.dp(act, 8);
-        row.addView(img(R.drawable.uu_ic_chevron, 12, UuTheme.UU_TEXT50), clp);
+        row.addView(img(R.drawable.rem_ic_chevron, 12, RemoteTheme.参考_TEXT50), clp);
         Ui.press(row, Ui.round(act, Color.TRANSPARENT, 0, 0, 0));
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -642,7 +642,7 @@ final class ScreenOverlay {
         return row;
     }
 
-    private View switchRow(String title, String desc, boolean checked, final UuSwitchView.OnChange cb) {
+    private View switchRow(String title, String desc, boolean checked, final ToggleSwitchView.OnChange cb) {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -650,9 +650,9 @@ final class ScreenOverlay {
         row.setPadding(Ui.dp(act, 13), Ui.dp(act, 10), Ui.dp(act, 13), Ui.dp(act, 10));
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(tx(title, 13f, UuTheme.UU_WHITE, false));
+        col.addView(tx(title, 13f, RemoteTheme.参考_WHITE, false));
         if (desc != null && !desc.isEmpty()) {
-            TextView d = tx(desc, 11f, UuTheme.UU_TEXT50, false);
+            TextView d = tx(desc, 11f, RemoteTheme.参考_TEXT50, false);
             d.setLineSpacing(Ui.dp(act, 2), 1f);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -663,7 +663,7 @@ final class ScreenOverlay {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         clp.rightMargin = Ui.dp(act, 12);
         row.addView(col, clp);
-        final UuSwitchView sw = new UuSwitchView(act);
+        final ToggleSwitchView sw = new ToggleSwitchView(act);
         sw.setCheckedSilent(checked);
         sw.setOnChange(cb);
         row.addView(sw, new LinearLayout.LayoutParams(Ui.dp(act, 32), Ui.dp(act, 20)));
@@ -679,9 +679,9 @@ final class ScreenOverlay {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(Ui.dp(act, 46));
         row.setPadding(Ui.dp(act, 13), Ui.dp(act, 8), Ui.dp(act, 13), Ui.dp(act, 8));
-        row.addView(tx(key, 13f, UuTheme.UU_WHITE, false),
+        row.addView(tx(key, 13f, RemoteTheme.参考_WHITE, false),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.42f));
-        TextView val = Ui.text(act, value, 12f, UuTheme.UU_TEXT70, false);
+        TextView val = Ui.text(act, value, 12f, RemoteTheme.参考_TEXT70, false);
         val.setGravity(Gravity.END);
         row.addView(val, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.58f));
         return row;
@@ -719,9 +719,9 @@ final class ScreenOverlay {
 
         // 操作区
         sheetBody.addView(sectionLabel("操作"));
-        UuTabStripView modes = new UuTabStripView(act, UuTheme.UU_SUB, 8);
+        SegmentTabView modes = new SegmentTabView(act, RemoteTheme.参考_SUB, 8);
         modes.setTabs(new String[]{t("屏幕触控"), t("鼠标指针")}, null,
-                act.sessPointerMode() ? 1 : 0, new UuTabStripView.OnPick() {
+                act.sessPointerMode() ? 1 : 0, new SegmentTabView.OnPick() {
                     @Override public void onPick(int index) {
                         boolean on = index == 1;
                         if (on) {
@@ -738,15 +738,15 @@ final class ScreenOverlay {
 
         LinearLayout ops = card();
         ops.addView(switchRow("平板触控模式", "支持多点触控，建议玩原神、杀戮尖塔等游戏触屏版时开启。",
-                act.sessFlatTouch(), new UuSwitchView.OnChange() {
-                    @Override public void onChanged(UuSwitchView v, boolean checked, boolean fromUser) {
+                act.sessFlatTouch(), new ToggleSwitchView.OnChange() {
+                    @Override public void onChanged(ToggleSwitchView v, boolean checked, boolean fromUser) {
                         act.sessSetFlatTouch(checked);
                     }
                 }));
         ops.addView(hline());
         ops.addView(switchRow("虚拟鼠标", "在选中的屏幕触控模式下显示可拖动的鼠标按键球，点击展开面板。",
-                act.sessVirtualMouse(), new UuSwitchView.OnChange() {
-                    @Override public void onChanged(UuSwitchView v, boolean checked, boolean fromUser) {
+                act.sessVirtualMouse(), new ToggleSwitchView.OnChange() {
+                    @Override public void onChanged(ToggleSwitchView v, boolean checked, boolean fromUser) {
                         if (checked && act.sessPointerMode()) {
                             act.sessSetPointerMode(false);
                         }
@@ -758,8 +758,8 @@ final class ScreenOverlay {
                 }));
         ops.addView(hline());
         ops.addView(switchRow("显示鼠标按键", "鼠标指针模式下显示左/右/中键与滚轮条。",
-                showPointerButtons, new UuSwitchView.OnChange() {
-                    @Override public void onChanged(UuSwitchView v, boolean checked, boolean fromUser) {
+                showPointerButtons, new ToggleSwitchView.OnChange() {
+                    @Override public void onChanged(ToggleSwitchView v, boolean checked, boolean fromUser) {
                         showPointerButtons = checked;
                         updateInputOverlays();
                         if (checked && act.sessPointerMode()) closePanel();
@@ -771,15 +771,15 @@ final class ScreenOverlay {
         opslp.topMargin = Ui.dp(act, 10);
         sheetBody.addView(ops, opslp);
 
-        // 入口卡片（UU 控制中心横向菜单列表：显示设置 / 安全设置 / 外设 / 更多）
+        // 入口卡片（参考 控制中心横向菜单列表：显示设置 / 安全设置 / 外设 / 更多）
         LinearLayout menu = card();
-        menu.addView(navRow("显示设置", displaySummary(), R.drawable.uu_ic_display, PAGE_DISPLAY));
+        menu.addView(navRow("显示设置", displaySummary(), R.drawable.rem_ic_display, PAGE_DISPLAY));
         menu.addView(hline());
-        menu.addView(navRow("安全设置", safetySummary(), R.drawable.uu_ic_safety, PAGE_SAFETY));
+        menu.addView(navRow("安全设置", safetySummary(), R.drawable.rem_ic_safety, PAGE_SAFETY));
         menu.addView(hline());
-        menu.addView(navRow("外设", periphSummary(), R.drawable.uu_ic_periph, PAGE_PERIPH));
+        menu.addView(navRow("外设", periphSummary(), R.drawable.rem_ic_periph, PAGE_PERIPH));
         menu.addView(hline());
-        menu.addView(navRow("更多", t("连接信息") + " · " + t("自动隐藏工具栏"), R.drawable.uu_ic_more, PAGE_MORE));
+        menu.addView(navRow("更多", t("连接信息") + " · " + t("自动隐藏工具栏"), R.drawable.rem_ic_more, PAGE_MORE));
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mlp.topMargin = Ui.dp(act, 14);
@@ -823,8 +823,8 @@ final class ScreenOverlay {
             fpsDescs[i] = t("帧");
             if (FPS_VALUES[i] == s.fps) fpsSel = i;
         }
-        UuTabStripView fps = new UuTabStripView(act, UuTheme.UU_SUB, 8);
-        fps.setTabs(fpsTitles, fpsDescs, fpsSel, new UuTabStripView.OnPick() {
+        SegmentTabView fps = new SegmentTabView(act, RemoteTheme.参考_SUB, 8);
+        fps.setTabs(fpsTitles, fpsDescs, fpsSel, new SegmentTabView.OnPick() {
             @Override public void onPick(int index) {
                 SessionStreamSettings st = act.sessStream();
                 st.fps = FPS_VALUES[index];
@@ -837,9 +837,9 @@ final class ScreenOverlay {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 48)));
 
         boolean custom = act.sessDisplayTab() == 1;
-        UuTabStripView mode = new UuTabStripView(act, UuTheme.UU_SUB, 8);
+        SegmentTabView mode = new SegmentTabView(act, RemoteTheme.参考_SUB, 8);
         mode.setTabs(new String[]{t("预设画质"), t("自定义码率")}, null, custom ? 1 : 0,
-                new UuTabStripView.OnPick() {
+                new SegmentTabView.OnPick() {
                     @Override public void onPick(int index) {
                         SessionStreamSettings st = act.sessStream();
                         act.sessSetDisplayTab(index);
@@ -877,8 +877,8 @@ final class ScreenOverlay {
                 names[i] = t(PRESET_NAMES[i]);
                 subs[i] = PRESET_SUBS[i];
             }
-            UuTabStripView preset = new UuTabStripView(act, UuTheme.UU_SUB, 8);
-            preset.setTabs(names, subs, Math.max(0, sel), new UuTabStripView.OnPick() {
+            SegmentTabView preset = new SegmentTabView(act, RemoteTheme.参考_SUB, 8);
+            preset.setTabs(names, subs, Math.max(0, sel), new SegmentTabView.OnPick() {
                 @Override public void onPick(int index) {
                     SessionStreamSettings st = act.sessStream();
                     if (index == 0) {
@@ -904,27 +904,27 @@ final class ScreenOverlay {
         } else {
             LinearLayout box = new LinearLayout(act);
             box.setOrientation(LinearLayout.VERTICAL);
-            box.setBackground(Ui.round(act, UuTheme.UU_SUB, 8, 0, 0));
+            box.setBackground(Ui.round(act, RemoteTheme.参考_SUB, 8, 0, 0));
             box.setPadding(Ui.dp(act, 12), Ui.dp(act, 10), Ui.dp(act, 12), Ui.dp(act, 10));
             int kbps = s.kbps > 0 ? s.kbps : 10500;
             int prog = Math.max(0, Math.min(59, (kbps - 500) / 500));
-            bitrateValue = tx("", 12f, UuTheme.UU_WHITE, false);
+            bitrateValue = tx("", 12f, RemoteTheme.参考_WHITE, false);
             box.addView(bitrateValue);
             bitrateBar = new SeekBar(act);
             bitrateBar.setMax(59);
             bitrateBar.setProgress(prog);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                bitrateBar.setProgressTintList(ColorStateList.valueOf(UuTheme.UU_BLUE));
-                bitrateBar.setThumbTintList(ColorStateList.valueOf(UuTheme.UU_WHITE));
-                bitrateBar.setProgressBackgroundTintList(ColorStateList.valueOf(UuTheme.UU_TEXT30));
+                bitrateBar.setProgressTintList(ColorStateList.valueOf(RemoteTheme.参考_BLUE));
+                bitrateBar.setThumbTintList(ColorStateList.valueOf(RemoteTheme.参考_WHITE));
+                bitrateBar.setProgressBackgroundTintList(ColorStateList.valueOf(RemoteTheme.参考_TEXT30));
             }
             box.addView(bitrateBar, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 36)));
             LinearLayout ends = new LinearLayout(act);
             ends.setOrientation(LinearLayout.HORIZONTAL);
-            ends.addView(tx("极致省流", 11f, UuTheme.UU_TEXT50, false),
+            ends.addView(tx("极致省流", 11f, RemoteTheme.参考_TEXT50, false),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView right = tx("超清画质", 11f, UuTheme.UU_TEXT50, false);
+            TextView right = tx("超清画质", 11f, RemoteTheme.参考_TEXT50, false);
             right.setGravity(Gravity.END);
             ends.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             box.addView(ends);
@@ -956,7 +956,7 @@ final class ScreenOverlay {
             sheetBody.addView(box, blp);
         }
 
-        trafficHint = tx("", 12f, UuTheme.UU_TEXT50, false);
+        trafficHint = tx("", 12f, RemoteTheme.参考_TEXT50, false);
         trafficHint.setPadding(Ui.dp(act, 2), Ui.dp(act, 10), 0, 0);
         int estKb = s.adaptive ? 8000 : Math.max(500, s.kbps);
         trafficHint.setText(tf("使用流量时，预估消耗：%s/分钟", (estKb * 60 / 8 / 1024) + " MB"));
@@ -966,9 +966,9 @@ final class ScreenOverlay {
         sheetBody.addView(trafficHint);
 
         sheetBody.addView(sectionLabel("画面缩放"));
-        UuTabStripView scale = new UuTabStripView(act, UuTheme.UU_SUB, 8);
+        SegmentTabView scale = new SegmentTabView(act, RemoteTheme.参考_SUB, 8);
         scale.setTabs(new String[]{t("适应窗口"), t("铺满屏幕"), t("原始比例")}, null,
-                act.sessScaleMode(), new UuTabStripView.OnPick() {
+                act.sessScaleMode(), new SegmentTabView.OnPick() {
                     @Override public void onPick(int index) {
                         act.sessSetScaleMode(index);
                         renderPage();
@@ -985,18 +985,18 @@ final class ScreenOverlay {
         screenRow.setPadding(Ui.dp(act, 13), Ui.dp(act, 10), Ui.dp(act, 13), Ui.dp(act, 10));
         LinearLayout.LayoutParams silp = new LinearLayout.LayoutParams(Ui.dp(act, 18), Ui.dp(act, 18));
         silp.rightMargin = Ui.dp(act, 11);
-        screenRow.addView(img(R.drawable.uu_ic_display, 18, UuTheme.UU_WHITE), silp);
+        screenRow.addView(img(R.drawable.rem_ic_display, 18, RemoteTheme.参考_WHITE), silp);
         LinearLayout scol = new LinearLayout(act);
         scol.setOrientation(LinearLayout.VERTICAL);
-        scol.addView(tx("主显示屏", 13f, UuTheme.UU_WHITE, false));
+        scol.addView(tx("主显示屏", 13f, RemoteTheme.参考_WHITE, false));
         String res = act.sessLastW() > 0 && act.sessLastH() > 0
                 ? act.sessLastW() + " × " + act.sessLastH() + " · " + t("跟随被控端")
                 : t("跟随被控端");
-        TextView sd = Ui.text(act, res, 12f, UuTheme.UU_TEXT70, false);
+        TextView sd = Ui.text(act, res, 12f, RemoteTheme.参考_TEXT70, false);
         sd.setPadding(0, Ui.dp(act, 1), 0, 0);
         scol.addView(sd);
         screenRow.addView(scol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        screenRow.addView(tx("当前", 12f, UuTheme.UU_BLUE, false));
+        screenRow.addView(tx("当前", 12f, RemoteTheme.参考_BLUE, false));
         disp.addView(screenRow);
         sheetBody.addView(disp);
         sheetBody.addView(vgap(12));
@@ -1013,15 +1013,15 @@ final class ScreenOverlay {
         sheetTitle.setText(t("安全设置"));
         LinearLayout c = card();
         c.addView(switchRow("远程结束后，被控端锁屏", "退出远程控制时，自动发送 Win+L 锁定被控端。",
-                act.sessLockOnEnd(), new UuSwitchView.OnChange() {
-                    @Override public void onChanged(UuSwitchView v, boolean checked, boolean fromUser) {
+                act.sessLockOnEnd(), new ToggleSwitchView.OnChange() {
+                    @Override public void onChanged(ToggleSwitchView v, boolean checked, boolean fromUser) {
                         act.sessSetLockOnEnd(checked);
                     }
                 }));
         c.addView(hline());
         c.addView(switchRow("被控端静音", "开启后切换被控端的系统静音（音量键切换）。",
-                act.sessHostMute(), new UuSwitchView.OnChange() {
-                    @Override public void onChanged(UuSwitchView v, boolean checked, boolean fromUser) {
+                act.sessHostMute(), new ToggleSwitchView.OnChange() {
+                    @Override public void onChanged(ToggleSwitchView v, boolean checked, boolean fromUser) {
                         act.sessToggleHostMute();
                     }
                 }));
@@ -1030,7 +1030,7 @@ final class ScreenOverlay {
         clp.topMargin = Ui.dp(act, 6);
         sheetBody.addView(c, clp);
         TextView hint = tx("为了您的隐私安全，建议在公共场合连接时注意周围环境，不要泄露连接码。",
-                11f, UuTheme.UU_TEXT40, false);
+                11f, RemoteTheme.参考_TEXT40, false);
         hint.setLineSpacing(Ui.dp(act, 3), 1f);
         hint.setPadding(Ui.dp(act, 4), Ui.dp(act, 14), Ui.dp(act, 4), 0);
         sheetBody.addView(hint);
@@ -1079,7 +1079,7 @@ final class ScreenOverlay {
         lp.topMargin = Ui.dp(act, 6);
         sheetBody.addView(pc, lp);
         TextView hint = tx("显示当前手机已连接的输入设备；远程画面操作仍由触控与虚拟鼠标完成。",
-                11f, UuTheme.UU_TEXT40, false);
+                11f, RemoteTheme.参考_TEXT40, false);
         hint.setLineSpacing(Ui.dp(act, 3), 1f);
         hint.setPadding(Ui.dp(act, 4), Ui.dp(act, 14), Ui.dp(act, 4), 0);
         sheetBody.addView(hint);
@@ -1091,10 +1091,10 @@ final class ScreenOverlay {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(Ui.dp(act, 52));
         row.setPadding(Ui.dp(act, 13), Ui.dp(act, 10), Ui.dp(act, 13), Ui.dp(act, 10));
-        row.addView(tx(label, 13f, UuTheme.UU_WHITE, false),
+        row.addView(tx(label, 13f, RemoteTheme.参考_WHITE, false),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(tx(on ? "已连接" : "未连接", 12f,
-                on ? UuTheme.UU_BLUE : UuTheme.UU_TEXT50, false));
+                on ? RemoteTheme.参考_BLUE : RemoteTheme.参考_TEXT50, false));
         return row;
     }
 
@@ -1105,8 +1105,8 @@ final class ScreenOverlay {
         c.addView(hline());
         c.addView(switchRow("自动隐藏工具栏", autoHideToolbar
                         ? "开启后，工具条 3 秒无操作自动收起。" : "悬浮球与工具条始终显示。",
-                autoHideToolbar, new UuSwitchView.OnChange() {
-                    @Override public void onChanged(UuSwitchView v, boolean checked, boolean fromUser) {
+                autoHideToolbar, new ToggleSwitchView.OnChange() {
+                    @Override public void onChanged(ToggleSwitchView v, boolean checked, boolean fromUser) {
                         autoHideToolbar = checked;
                         h.removeCallbacks(hideRailTask);
                         if (checked && railShown) h.postDelayed(hideRailTask, 3000);

@@ -13,7 +13,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 
 /**
- * 远程画面视口与触控输入（按 UU 4.52.0 会话输入模型整体重写）。
+ * 远程画面视口与触控输入（按 参考 4.52.0 会话输入模型整体重写）。
  *
  * 屏幕触控模式：
  *  - 单指轻点(<300ms、位移<touchSlop)：在落点处左键单击；
@@ -149,12 +149,12 @@ final class ScreenSurfaceView extends View {
         super(c);
         session = s;
         touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
-        setBackgroundColor(UuTheme.CANVAS);
+        setBackgroundColor(RemoteTheme.CANVAS);
         setFocusable(true);
         setClickable(true);
-        bgPaint.setColor(UuTheme.CANVAS);
-        letterPaint.setColor(UuTheme.UU_TEXT30);
-        cursorDrawable = c.getResources().getDrawable(R.drawable.uu_mouse_cursor);
+        bgPaint.setColor(RemoteTheme.CANVAS);
+        letterPaint.setColor(RemoteTheme.参考_TEXT30);
+        cursorDrawable = c.getResources().getDrawable(R.drawable.rem_mouse_cursor);
         cursorSize = Ui.dp(c, 20);
     }
 
@@ -260,7 +260,7 @@ final class ScreenSurfaceView extends View {
             computeContent();
             canvas.drawBitmap(frame, null, content, null);
         }
-        // UU：屏幕触控模式不显示本地鼠标箭头；仅鼠标指针模式绘制本地光标。
+        // 参考：屏幕触控模式不显示本地鼠标箭头；仅鼠标指针模式绘制本地光标。
         if (cursorDrawable != null && mode == MODE_POINTER) {
             float sx = content.left + cursorNx * content.width();
             float sy = content.top + cursorNy * content.height();

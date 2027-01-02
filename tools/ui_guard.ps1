@@ -9,7 +9,7 @@ $src = Join-Path $root 'src\chinggu\pcremote'
 $colorAllowed = @(
     'Theme.java',
     'Ui.java',
-    'UuTheme.java',
+    'RemoteTheme.java',
     'ScreenSurfaceView.java',
     'ScanActivity.java',
     'EndpointSelector.java'   # 仅 CIDR 掩码常量，不是 UI 色值

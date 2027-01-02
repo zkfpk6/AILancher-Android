@@ -4,8 +4,8 @@ import android.content.Context;
 import android.view.ViewConfiguration;
 
 /**
- * 移植自 UU 远程 4.52.0 反编译源码 touch.tuning.GestureTuning。
- * 保留 UU 的灵敏度换算、点击判定与触摸阈值定义，供远程输入适配层调用。
+ * 移植自 参考远程会话 反编译源码 touch.tuning.GestureTuning。
+ * 保留 参考 的灵敏度换算、点击判定与触摸阈值定义，供远程输入适配层调用。
  */
 final class GestureTuning {
     static final int CLICK_TIME_MS = 300;

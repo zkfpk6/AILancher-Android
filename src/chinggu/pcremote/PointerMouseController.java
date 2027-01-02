@@ -10,13 +10,13 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * UU 远程 4.52.0 鼠标指针模式浮层（layout/dj.xml + ScrollRollerView + ScrollBarTouchHandler 移植）。
+ * 参考远程会话 鼠标指针模式浮层（layout/dj.xml + ScrollRollerView + ScrollBarTouchHandler 移植）。
  *
- *  - 底部居中两个 44dp 圆形鼠标键（bottom 80dp、间距 20dp，UU 左/右键资源）；
+ *  - 底部居中两个 44dp 圆形鼠标键（bottom 80dp、间距 20dp，参考 左/右键资源）；
  *  - 右下 24×100dp 圆角滚轮条（#66444444、圆角 6dp、right 20dp、bottom 200dp），
  *    内部居中放 24×34dp 拨片（drawable/f9 = bx / pressed ry），拖动时拨片上下各最多移动 33dp；
  *  - 滚轮条左侧 10dp 的 44dp 中键（drawable/ep = rz / pressed k1），垂直居中于滚轮条；
- *  - 手指在拨片上移动每满 5px 按 UU OkHttpMerged.dispatchWheelScroll 规则发送
+ *  - 手指在拨片上移动每满 5px 按 参考 OkHttpMerged.dispatchWheelScroll 规则发送
  *    -round(deltaPx * 2.2)（50% 灵敏度），松手拨片回中；
  *  - 所有按键作用于当前本地光标位置，不重新定位。
  */
@@ -50,14 +50,14 @@ final class PointerMouseController extends View {
         host = h;
         tuning = new GestureTuning(c);
         d = c.getResources().getDisplayMetrics().density;
-        leftN = c.getResources().getDrawable(R.drawable.uu_ptr_left, null);
-        leftP = c.getResources().getDrawable(R.drawable.uu_ptr_left_pressed, null);
-        rightN = c.getResources().getDrawable(R.drawable.uu_ptr_right, null);
-        rightP = c.getResources().getDrawable(R.drawable.uu_ptr_right_pressed, null);
-        middleN = c.getResources().getDrawable(R.drawable.uu_ptr_middle, null);
-        middleP = c.getResources().getDrawable(R.drawable.uu_ptr_middle_pressed, null);
-        knobN = c.getResources().getDrawable(R.drawable.uu_ptr_roller_knob, null);
-        knobP = c.getResources().getDrawable(R.drawable.uu_ptr_roller_knob_pressed, null);
+        leftN = c.getResources().getDrawable(R.drawable.rem_ptr_left, null);
+        leftP = c.getResources().getDrawable(R.drawable.rem_ptr_left_pressed, null);
+        rightN = c.getResources().getDrawable(R.drawable.rem_ptr_right, null);
+        rightP = c.getResources().getDrawable(R.drawable.rem_ptr_right_pressed, null);
+        middleN = c.getResources().getDrawable(R.drawable.rem_ptr_middle, null);
+        middleP = c.getResources().getDrawable(R.drawable.rem_ptr_middle_pressed, null);
+        knobN = c.getResources().getDrawable(R.drawable.rem_ptr_roller_knob, null);
+        knobP = c.getResources().getDrawable(R.drawable.rem_ptr_roller_knob_pressed, null);
         rollerBg.setColor(Color.argb(0x66, 0x44, 0x44, 0x44));
         setClickable(true);
     }
@@ -142,7 +142,7 @@ final class PointerMouseController extends View {
                 invalidate();
                 return true;
             }
-            // UU 的触摸监听挂在 24×34dp 拨片 ImageView 上，而不是整条 24×100dp 容器。
+            // 参考 的触摸监听挂在 24×34dp 拨片 ImageView 上，而不是整条 24×100dp 容器。
             if (inRect(x, y, rollerLeft(w), knobRestTop(h) + knobOffset, knobW(), knobH())) {
                 mode = MODE_ROLLER;
                 activePointerId = ev.getPointerId(0);
@@ -169,7 +169,7 @@ final class PointerMouseController extends View {
                     float emit = rawY - lastEmitRawY;
                     if (Math.abs(emit) >= 5f) {
                         lastEmitRawY = rawY;
-                        // UU: dispatchWheelScroll(0, (int) emit) → TwoFingersScroll(0, -scale(emit * 4, 50))
+                        // 参考: dispatchWheelScroll(0, (int) emit) → TwoFingersScroll(0, -scale(emit * 4, 50))
                         // GestureTuning.scaleBySensitivity(x, 50) = 0.55x → -round(emit * 2.2)
                         int dy = -Math.round(tuning.scaleBySensitivity(emit * 4f, 50));
                         if (dy != 0) host.pointerWheel(dy);

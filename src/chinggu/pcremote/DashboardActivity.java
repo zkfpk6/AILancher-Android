@@ -577,7 +577,7 @@ public class DashboardActivity extends BaseActivity implements ControlClient.Lis
         LinearLayout pc = Ui.card(this);
         pc.setPadding(0, 0, 0, 0);
         FrameLayout box = new FrameLayout(this);
-        box.setBackground(Ui.round(this, UuTheme.CANVAS, Ui.R16, 0, 0));
+        box.setBackground(Ui.round(this, RemoteTheme.CANVAS, Ui.R16, 0, 0));
         box.setClipToOutline(true);
         // 换主题/重建页面时，旧 ScreenSurfaceView 里的最后一帧会随旧 View 一起丢掉；
         // 先复制出来垫到新 View，避免静态桌面在重连前一直黑屏 + “正在连接…”。
@@ -593,7 +593,7 @@ public class DashboardActivity extends BaseActivity implements ControlClient.Lis
         if (carry != null && carryW > 0 && carryH > 0) previewView.setFrame(carry, carryW, carryH);
         box.addView(previewView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        previewStatus = Ui.centered(this, t("正在连接远程画面…"), 13, UuTheme.MUTED, false);
+        previewStatus = Ui.centered(this, t("正在连接远程画面…"), 13, RemoteTheme.MUTED, false);
         if (carry != null) previewStatus.setText("");
         box.addView(previewStatus, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));

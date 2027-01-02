@@ -11,10 +11,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * UU 远程 4.52.0 {@code TextTabLayout} 的原生移植：
+ * 参考远程会话 {@code TextTabLayout} 的原生移植：
  * 48dp 高、等宽页签、12sp 标题 + 9sp 说明、1px×12dp 分隔线、选中态 #3A7BFC 4dp 圆角胶囊。
  */
-final class UuTabStripView extends LinearLayout {
+final class SegmentTabView extends LinearLayout {
     interface OnPick { void onPick(int index); }
 
     private final Context ctx;
@@ -25,7 +25,7 @@ final class UuTabStripView extends LinearLayout {
     private int selected;
     private OnPick listener;
 
-    UuTabStripView(Context c, int bgColor, float radiusDp) {
+    SegmentTabView(Context c, int bgColor, float radiusDp) {
         super(c);
         ctx = c;
         this.bgColor = bgColor;
@@ -65,7 +65,7 @@ final class UuTabStripView extends LinearLayout {
             final int idx = i;
             if (i > 0) {
                 View line = new View(ctx);
-                line.setBackgroundColor(UuTheme.UU_DIVIDER);
+                line.setBackgroundColor(RemoteTheme.参考_DIVIDER);
                 LayoutParams dlp = new LayoutParams(Ui.dp(ctx, 1), Ui.dp(ctx, 12));
                 dlp.gravity = Gravity.CENTER_VERTICAL;
                 addView(line, dlp);
@@ -77,14 +77,14 @@ final class UuTabStripView extends LinearLayout {
             cell.setPadding(Ui.dp(ctx, 2), Ui.dp(ctx, 4), Ui.dp(ctx, 2), Ui.dp(ctx, 4));
             if (sel) {
                 GradientDrawable pill = new GradientDrawable();
-                pill.setColor(UuTheme.UU_BLUE);
+                pill.setColor(RemoteTheme.参考_BLUE);
                 pill.setCornerRadius(4f * d);
                 cell.setBackground(pill);
             }
             TextView title = new TextView(ctx);
             title.setText(titles[i]);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            title.setTextColor(sel ? UuTheme.UU_WHITE : UuTheme.UU_TEXT70);
+            title.setTextColor(sel ? RemoteTheme.参考_WHITE : RemoteTheme.参考_TEXT70);
             title.setGravity(Gravity.CENTER);
             title.setSingleLine(true);
             title.setIncludeFontPadding(false);
@@ -94,7 +94,7 @@ final class UuTabStripView extends LinearLayout {
                 TextView desc = new TextView(ctx);
                 desc.setText(descs[i]);
                 desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
-                desc.setTextColor(sel ? UuTheme.UU_TEXT60 : UuTheme.UU_TEXT40);
+                desc.setTextColor(sel ? RemoteTheme.参考_TEXT60 : RemoteTheme.参考_TEXT40);
                 desc.setGravity(Gravity.CENTER);
                 desc.setSingleLine(true);
                 desc.setIncludeFontPadding(false);

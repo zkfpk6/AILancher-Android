@@ -12,7 +12,7 @@ import android.view.View;
 import android.view.ViewConfiguration;
 
 /**
- * UU 远程 4.52.0 虚拟鼠标浮层（重写版）。
+ * 参考远程会话 虚拟鼠标浮层（重写版）。
  *
  * 严格按反编译 VirtualMousePanelController 的行为实现：
  *  - 36dp 鼠标球与 156×119dp 面板原位互斥，同一时刻只绘制一个；
@@ -74,18 +74,18 @@ final class VirtualMousePanelController extends View {
         super(c);
         remote = r;
         d = c.getResources().getDisplayMetrics().density;
-        ball = c.getResources().getDrawable(R.drawable.uu_mouse_ball, null);
-        cursor = c.getResources().getDrawable(R.drawable.uu_mouse_cursor, null);
-        close = c.getResources().getDrawable(R.drawable.uu_ic_close, null);
-        left = c.getResources().getDrawable(R.drawable.uu_mouse_left, null);
-        right = c.getResources().getDrawable(R.drawable.uu_mouse_right, null);
-        wheel = c.getResources().getDrawable(R.drawable.uu_mouse_wheel, null);
-        middle = c.getResources().getDrawable(R.drawable.uu_mouse_middle, null);
-        palm = c.getResources().getDrawable(R.drawable.uu_mouse_palm, null);
-        scrollBall = c.getResources().getDrawable(R.drawable.uu_scroll_ball, null);
-        scrollBar = c.getResources().getDrawable(R.drawable.uu_scroll_bar, null);
-        shadowPaint.setColor(UuTheme.UU_SHADOW);
-        rollerPaint.setColor(UuTheme.VM_BG);
+        ball = c.getResources().getDrawable(R.drawable.rem_mouse_ball, null);
+        cursor = c.getResources().getDrawable(R.drawable.rem_mouse_cursor, null);
+        close = c.getResources().getDrawable(R.drawable.rem_ic_close, null);
+        left = c.getResources().getDrawable(R.drawable.rem_mouse_left, null);
+        right = c.getResources().getDrawable(R.drawable.rem_mouse_right, null);
+        wheel = c.getResources().getDrawable(R.drawable.rem_mouse_wheel, null);
+        middle = c.getResources().getDrawable(R.drawable.rem_mouse_middle, null);
+        palm = c.getResources().getDrawable(R.drawable.rem_mouse_palm, null);
+        scrollBall = c.getResources().getDrawable(R.drawable.rem_scroll_ball, null);
+        scrollBar = c.getResources().getDrawable(R.drawable.rem_scroll_bar, null);
+        shadowPaint.setColor(RemoteTheme.参考_SHADOW);
+        rollerPaint.setColor(RemoteTheme.VM_BG);
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
         setClickable(true);
     }
@@ -112,7 +112,7 @@ final class VirtualMousePanelController extends View {
         if (W() <= 0 || H() <= 0) return;
         placed = true;
         boolean landscape = W() > H();
-        // UU：竖屏贴在左侧垂直居中；横屏贴右（右侧工具条内侧）。
+        // 参考：竖屏贴在左侧垂直居中；横屏贴右（右侧工具条内侧）。
         thumbX = landscape ? Math.max(0f, W() - thumbPx()) : 0f;
         thumbY = Math.max(0f, (H() - thumbPx()) / 2f);
     }
@@ -218,7 +218,7 @@ final class VirtualMousePanelController extends View {
             scrollBall.draw(canvas);
         } else {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(UuTheme.VM_PANEL_FILL);
+            p.setColor(RemoteTheme.VM_PANEL_FILL);
             canvas.drawCircle(bx + knobX, by + knobY, ks / 2f, p);
         }
     }
@@ -304,11 +304,11 @@ final class VirtualMousePanelController extends View {
                 startParamX = panelX; startParamY = panelY;
                 return true;
             }
-            // UU 布局子视图叠放顺序（后声明者先命中）：中键 > 掌托 > 滚轮 > 右键 > 左键。
+            // 参考 布局子视图叠放顺序（后声明者先命中）：中键 > 掌托 > 滚轮 > 右键 > 左键。
             if (inPanelMiddle(x, y)) {
                 mode = MODE_MIDDLE;
                 pressedMiddle = true;
-                // UU 中键内部编码 4；本机服务端协议：1 左 / 2 右 / 3 中。
+                // 参考 中键内部编码 4；本机服务端协议：1 左 / 2 右 / 3 中。
                 remote.sendButtonAtCursor(3, true);
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 invalidate();
@@ -466,7 +466,7 @@ final class VirtualMousePanelController extends View {
             knobY = clamp(mid + clamp(dy, -maxOffset, maxOffset), mid - maxOffset, mid + maxOffset);
             scrollVy = (knobY - mid) / maxOffset;
         } else {
-            // 横向主导：本机服务端只支持纵向滚轮，摇杆仍按 UU 贴边，但不产生纵向滚动。
+            // 横向主导：本机服务端只支持纵向滚轮，摇杆仍按 参考 贴边，但不产生纵向滚动。
             knobY = mid;
             knobX = clamp(mid + clamp(dx, -maxOffset, maxOffset), mid - maxOffset, mid + maxOffset);
             scrollVy = 0f;

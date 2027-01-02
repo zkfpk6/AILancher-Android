@@ -10,7 +10,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
 
 /**
- * UU 远程 4.52.0 {@code ToolbarFloatingButton} 的移植：
+ * 参考远程会话 {@code ToolbarFloatingButton} 的移植：
  * 40dp 悬浮球，可拖拽；松手后按最近的一条边贴边（400ms 减速动画）；静置 2.5s 自动变淡。
  */
 final class FloatingBallView extends ImageView {
@@ -27,7 +27,7 @@ final class FloatingBallView extends ImageView {
 
     FloatingBallView(Context c) {
         super(c);
-        setImageResource(R.drawable.uu_float_ball);
+        setImageResource(R.drawable.rem_float_ball);
         setScaleType(ScaleType.FIT_CENTER);
         setAlpha(0.92f);
         sizePx = Ui.dp(c, 40);
@@ -125,7 +125,7 @@ final class FloatingBallView extends ImageView {
         return true;
     }
 
-    /** UU：比较到四条边的距离，取最近的边，400ms 动画贴边。 */
+    /** 参考：比较到四条边的距离，取最近的边，400ms 动画贴边。 */
     private void snapToEdge() {
         ViewGroup p = (ViewGroup) getParent();
         if (p == null) return;
