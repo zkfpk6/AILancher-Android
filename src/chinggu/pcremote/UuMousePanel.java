@@ -55,6 +55,7 @@ final class UuMousePanel extends View {
     private boolean pressedLeft, pressedRight, pressedMiddle, pressedPalm, pressedClose;
     private boolean rollerActive;
     private float rollerOuterX, rollerOuterY;
+    private float savedPanelX, savedPanelY;
     private float knobX, knobY; // 相对 110dp 摇杆左上角的圆心坐标
     private float scrollVy;
 
@@ -190,8 +191,8 @@ final class UuMousePanel extends View {
             draw(canvas, left, x + 24 * d, y, 55, 70, pressedLeft ? 0.62f : 1f);
             draw(canvas, right, x + 77 * d, y, 55, 70, pressedRight ? 0.62f : 1f);
             draw(canvas, wheel, x + 64 * d, y + 11 * d, 28, 36, 1f);
-            draw(canvas, middle, x + 64 * d, y + 55 * d, 28, 28, pressedMiddle ? 0.62f : 1f);
             draw(canvas, palm, x + 24 * d, y + 68 * d, 108, 51, pressedPalm ? 0.78f : 1f);
+            draw(canvas, middle, x + 64 * d, y + 55 * d, 28, 28, pressedMiddle ? 0.62f : 1f);
         } else {
             draw(canvas, ball, thumbX, thumbY, 36, 36, 1f);
         }
@@ -237,7 +238,7 @@ final class UuMousePanel extends View {
     }
 
     private boolean inPanelLeft(float x, float y) {
-        return x >= panelX + 24 * d && x < panelX + 77 * d
+        return x >= panelX + 24 * d && x <= panelX + 79 * d
                 && y >= panelY && y <= panelY + 70 * d;
     }
 
@@ -247,13 +248,13 @@ final class UuMousePanel extends View {
     }
 
     private boolean inPanelWheel(float x, float y) {
-        return x >= panelX + 60 * d && x <= panelX + 96 * d
-                && y >= panelY + 7 * d && y <= panelY + 51 * d;
+        return x >= panelX + 64 * d && x <= panelX + 92 * d
+                && y >= panelY + 11 * d && y <= panelY + 47 * d;
     }
 
     private boolean inPanelMiddle(float x, float y) {
-        return x >= panelX + 60 * d && x <= panelX + 96 * d
-                && y >= panelY + 51 * d && y <= panelY + 87 * d;
+        return x >= panelX + 64 * d && x <= panelX + 92 * d
+                && y >= panelY + 55 * d && y <= panelY + 83 * d;
     }
 
     private boolean inPanelPalm(float x, float y) {
@@ -303,28 +304,7 @@ final class UuMousePanel extends View {
                 startParamX = panelX; startParamY = panelY;
                 return true;
             }
-            if (inPanelWheel(x, y)) {
-                startRoller();
-                return true;
-            }
-            if (inPanelLeft(x, y)) {
-                mode = MODE_LEFT;
-                pressedLeft = true;
-                syncRemotePointer();
-                remote.sendButtonAtCursor(1, true);
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                invalidate();
-                return true;
-            }
-            if (inPanelRight(x, y)) {
-                mode = MODE_RIGHT;
-                pressedRight = true;
-                syncRemotePointer();
-                remote.sendButtonAtCursor(2, true);
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                invalidate();
-                return true;
-            }
+            // UU 布局子视图叠放顺序（后声明者先命中）：中键 > 掌托 > 滚轮 > 右键 > 左键。
             if (inPanelMiddle(x, y)) {
                 mode = MODE_MIDDLE;
                 pressedMiddle = true;
@@ -337,6 +317,28 @@ final class UuMousePanel extends View {
             if (inPanelPalm(x, y)) {
                 mode = MODE_PALM;
                 pressedPalm = true;
+                invalidate();
+                return true;
+            }
+            if (inPanelWheel(x, y)) {
+                startRoller();
+                return true;
+            }
+            if (inPanelRight(x, y)) {
+                mode = MODE_RIGHT;
+                pressedRight = true;
+                syncRemotePointer();
+                remote.sendButtonAtCursor(2, true);
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                invalidate();
+                return true;
+            }
+            if (inPanelLeft(x, y)) {
+                mode = MODE_LEFT;
+                pressedLeft = true;
+                syncRemotePointer();
+                remote.sendButtonAtCursor(1, true);
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 invalidate();
                 return true;
             }
@@ -430,6 +432,8 @@ final class UuMousePanel extends View {
 
     private void startRoller() {
         float size = rollerOuter();
+        savedPanelX = panelX;
+        savedPanelY = panelY;
         rollerOuterX = clamp(panelX - 26f * d, 0, Math.max(0, W() - size));
         rollerOuterY = clamp(panelY - 26f * d, 0, Math.max(0, H() - size));
         rollerActive = true;
@@ -476,8 +480,8 @@ final class UuMousePanel extends View {
         rollerActive = false;
         mode = MODE_NONE;
         if (restorePanel) {
-            panelX = clamp(rollerOuterX + 26f * d, 0, Math.max(0, W() - panelW()));
-            panelY = clamp(rollerOuterY + 26f * d, 0, Math.max(0, H() - panelH()));
+            panelX = clamp(savedPanelX, 0, Math.max(0, W() - panelW()));
+            panelY = clamp(savedPanelY, 0, Math.max(0, H() - panelH()));
             expanded = true;
             syncRemotePointer();
         }

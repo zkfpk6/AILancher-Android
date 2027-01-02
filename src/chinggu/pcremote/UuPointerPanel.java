@@ -2,21 +2,23 @@ package chinggu.pcremote;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 
 /**
- * UU 远程 4.52.0 鼠标指针模式下的 PointerMouseController 移植（layout/dj.xml）：
- *  - 底部居中「左键 / 右键」两个圆形鼠标键（bottomMargin 80dp，间距 20dp）；
- *  - 右下方 24×100dp 竖向滚轮条（bottomMargin 200dp，rightMargin 20dp），拖动产生滚轮；
- *  - 滚轮条左侧 10dp 处为中键（垂直居中，只发中键不移动光标）；
- *  - 所有按键都作用于当前本地光标热点位置，不重新定位。
+ * UU 远程 4.52.0 鼠标指针模式浮层（layout/dj.xml + ScrollRollerView + ScrollBarTouchHandler 移植）。
+ *
+ *  - 底部居中两个 44dp 圆形鼠标键（bottom 80dp、间距 20dp，UU 左/右键资源）；
+ *  - 右下 24×100dp 圆角滚轮条（#66444444、圆角 6dp、right 20dp、bottom 200dp），
+ *    内部居中放 24×34dp 拨片（drawable/f9 = bx / pressed ry），拖动时拨片上下各最多移动 33dp；
+ *  - 滚轮条左侧 10dp 的 44dp 中键（drawable/ep = rz / pressed k1），垂直居中于滚轮条；
+ *  - 手指在拨片上移动每满 5px 按 UU OkHttpMerged.dispatchWheelScroll 规则发送
+ *    -round(deltaPx * 2.2)（50% 灵敏度），松手拨片回中；
+ *  - 所有按键作用于当前本地光标位置，不重新定位。
  */
 final class UuPointerPanel extends View {
     interface Host {
@@ -34,34 +36,31 @@ final class UuPointerPanel extends View {
 
     private final Host host;
     private final float d;
-    private final Drawable leftIcn, rightIcn, middleIcn;
+    private final Drawable leftN, leftP, rightN, rightP, middleN, middleP, knobN, knobP;
     private final Paint rollerBg = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint rollerKnob = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint rollerThumb = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final int slop;
-    private final Handler handler = new Handler(Looper.getMainLooper());
 
     private int mode = MODE_NONE;
     private boolean pressedLeft, pressedRight, pressedMiddle;
-    private float downY, lastEmitY;
-    private float knobY;
     private int activePointerId = -1;
+    private float downRawY, lastEmitRawY, knobOffset;
 
     UuPointerPanel(Context c, Host h) {
         super(c);
         host = h;
         d = c.getResources().getDisplayMetrics().density;
-        leftIcn = c.getResources().getDrawable(R.drawable.uu_mouse_left, null);
-        rightIcn = c.getResources().getDrawable(R.drawable.uu_mouse_right, null);
-        middleIcn = c.getResources().getDrawable(R.drawable.uu_mouse_middle, null);
-        rollerBg.setColor(RemoteTheme.VM_BG);
-        rollerKnob.setColor(RemoteTheme.UU_WHITE);
-        rollerThumb.setColor(RemoteTheme.VM_TEXT);
-        slop = ViewConfiguration.get(c).getScaledTouchSlop();
+        leftN = c.getResources().getDrawable(R.drawable.uu_ptr_left, null);
+        leftP = c.getResources().getDrawable(R.drawable.uu_ptr_left_pressed, null);
+        rightN = c.getResources().getDrawable(R.drawable.uu_ptr_right, null);
+        rightP = c.getResources().getDrawable(R.drawable.uu_ptr_right_pressed, null);
+        middleN = c.getResources().getDrawable(R.drawable.uu_ptr_middle, null);
+        middleP = c.getResources().getDrawable(R.drawable.uu_ptr_middle_pressed, null);
+        knobN = c.getResources().getDrawable(R.drawable.uu_ptr_roller_knob, null);
+        knobP = c.getResources().getDrawable(R.drawable.uu_ptr_roller_knob_pressed, null);
+        rollerBg.setColor(Color.argb(0x66, 0x44, 0x44, 0x44));
         setClickable(true);
     }
 
-    private float btnSize() { return 48f * d; }
+    private float btnSize() { return 44f * d; }
     private float btnGap() { return 20f * d; }
     private float bottomMargin() { return 80f * d; }
 
@@ -71,45 +70,50 @@ final class UuPointerPanel extends View {
 
     private float rollerW() { return 24f * d; }
     private float rollerH() { return 100f * d; }
+    private float knobW() { return 24f * d; }
+    private float knobH() { return 34f * d; }
     private float rollerLeft(int w) { return w - 20f * d - rollerW(); }
     private float rollerTop(int h) { return h - 200f * d - rollerH(); }
+    private float knobRestTop(int h) { return rollerTop(h) + (rollerH() - knobH()) / 2f; }
+    private float knobMaxTravel() { return (rollerH() - knobH()) / 2f; }
 
     private float middleSize() { return 44f * d; }
     private float middleLeft(int w) { return rollerLeft(w) - 10f * d - middleSize(); }
     private float middleTop(int h) { return rollerTop(h) + (rollerH() - middleSize()) / 2f; }
 
-    private boolean inRect(float x, float y, float l, float t, float w, float h, float pad) {
-        return x >= l - pad && x <= l + w + pad && y >= t - pad && y <= t + h + pad;
+    private boolean inRect(float x, float y, float l, float t, float w, float h) {
+        return x >= l && x <= l + w && y >= t && y <= t + h;
     }
 
     @Override protected void onDraw(Canvas canvas) {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
-        draw(canvas, leftIcn, leftBtnLeft(w), leftBtnTop(h), btnSize(), pressedLeft ? 0.62f : 1f);
-        draw(canvas, rightIcn, rightBtnLeft(w), leftBtnTop(h), btnSize(), pressedRight ? 0.62f : 1f);
-        draw(canvas, middleIcn, middleLeft(w), middleTop(h), middleSize(), pressedMiddle ? 0.62f : 1f);
-        float rl = rollerLeft(w), rt = rollerTop(h), rw = rollerW(), rh = rollerH();
-        canvas.drawRoundRect(rl, rt, rl + rw, rt + rh, rw / 2f, rw / 2f, rollerBg);
-        float track = rh - rw;
-        float cy = rt + rw / 2f + knobY * track;
-        canvas.drawRoundRect(rl + rw * 0.25f, rt + rw * 0.6f, rl + rw * 0.75f, rt + rh - rw * 0.6f,
-                rw / 4f, rw / 4f, rollerThumb);
-        canvas.drawCircle(rl + rw / 2f, cy, rw * 0.44f, rollerKnob);
+        draw(canvas, pressedLeft ? leftP : leftN, leftBtnLeft(w), leftBtnTop(h), btnSize(), btnSize());
+        draw(canvas, pressedRight ? rightP : rightN, rightBtnLeft(w), leftBtnTop(h), btnSize(), btnSize());
+        draw(canvas, pressedMiddle ? middleP : middleN, middleLeft(w), middleTop(h), 44f * d, 44f * d);
+
+        float rl = rollerLeft(w), rt = rollerTop(h);
+        canvas.drawRoundRect(rl, rt, rl + rollerW(), rt + rollerH(),
+                6f * d, 6f * d, rollerBg);
+        float kt = knobRestTop(h) + knobOffset;
+        draw(canvas, mode == MODE_ROLLER ? knobP : knobN, rl, kt, 24f * d, 34f * d);
     }
 
-    private void draw(Canvas c, Drawable dr, float x, float y, float size, float alpha) {
+    private void draw(Canvas c, Drawable dr, float x, float y, float w, float h) {
         if (dr == null) return;
-        dr.setAlpha(Math.round(255 * alpha));
-        dr.setBounds(Math.round(x), Math.round(y), Math.round(x + size), Math.round(y + size));
+        dr.setAlpha(255);
+        dr.setBounds(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h));
         dr.draw(c);
     }
 
     @Override public boolean onTouchEvent(MotionEvent ev) {
         float x = ev.getX(), y = ev.getY();
+        float rawY = ev.getRawY();
         int action = ev.getActionMasked();
         int w = getWidth(), h = getHeight();
+
         if (action == MotionEvent.ACTION_DOWN) {
-            if (inRect(x, y, leftBtnLeft(w), leftBtnTop(h), btnSize(), btnSize(), 4 * d)) {
+            if (inRect(x, y, leftBtnLeft(w), leftBtnTop(h), btnSize(), btnSize())) {
                 mode = MODE_LEFT;
                 activePointerId = ev.getPointerId(0);
                 pressedLeft = true;
@@ -118,7 +122,7 @@ final class UuPointerPanel extends View {
                 invalidate();
                 return true;
             }
-            if (inRect(x, y, rightBtnLeft(w), leftBtnTop(h), btnSize(), btnSize(), 4 * d)) {
+            if (inRect(x, y, rightBtnLeft(w), leftBtnTop(h), btnSize(), btnSize())) {
                 mode = MODE_RIGHT;
                 activePointerId = ev.getPointerId(0);
                 pressedRight = true;
@@ -127,7 +131,7 @@ final class UuPointerPanel extends View {
                 invalidate();
                 return true;
             }
-            if (inRect(x, y, middleLeft(w), middleTop(h), middleSize(), middleSize(), 4 * d)) {
+            if (inRect(x, y, middleLeft(w), middleTop(h), middleSize(), middleSize())) {
                 mode = MODE_MIDDLE;
                 activePointerId = ev.getPointerId(0);
                 pressedMiddle = true;
@@ -136,12 +140,13 @@ final class UuPointerPanel extends View {
                 invalidate();
                 return true;
             }
-            if (inRect(x, y, rollerLeft(w), rollerTop(h), rollerW(), rollerH(), 8 * d)) {
+            // UU 的触摸监听挂在 24×34dp 拨片 ImageView 上，而不是整条 24×100dp 容器。
+            if (inRect(x, y, rollerLeft(w), knobRestTop(h) + knobOffset, knobW(), knobH())) {
                 mode = MODE_ROLLER;
                 activePointerId = ev.getPointerId(0);
-                downY = lastEmitY = y;
-                knobY = (y - rollerTop(h) - rollerW() / 2f) / Math.max(1f, rollerH() - rollerW());
-                knobY = clamp(knobY, 0f, 1f);
+                downRawY = rawY;
+                lastEmitRawY = rawY;
+                knobOffset = 0f;
                 invalidate();
                 return true;
             }
@@ -149,41 +154,51 @@ final class UuPointerPanel extends View {
         }
 
         int idx = ev.findPointerIndex(activePointerId);
-        if (idx < 0) idx = 0;
-        float py = ev.getY(idx);
+        if (idx < 0) {
+            cancel();
+            return true;
+        }
         switch (action) {
             case MotionEvent.ACTION_MOVE:
                 if (mode == MODE_NONE) return false;
                 if (mode == MODE_ROLLER) {
-                    float total = py - lastEmitY;
-                    float step = Math.max(5f * d, 5f);
-                    while (Math.abs(total) >= step) {
-                        int sign = total > 0 ? -1 : 1; // 手指下滑 = 滚轮向上滚动
-                        // 每 5px 位移约 2.2 倍像素量，按 1 格 120 发送。
-                        int mag = Math.max(120, Math.round(Math.abs(total) * 2.2f / 120f) * 120);
-                        host.pointerWheel(sign * mag);
-                        lastEmitY += total > 0 ? step : -step;
-                        total = py - lastEmitY;
+                    float delta = rawY - downRawY;
+                    knobOffset = clamp(delta, -knobMaxTravel(), knobMaxTravel());
+                    float emit = rawY - lastEmitRawY;
+                    if (Math.abs(emit) >= 5f) {
+                        lastEmitRawY = rawY;
+                        // UU: dispatchWheelScroll(0, (int) emit) → TwoFingersScroll(0, -scale(emit*4, 50%))
+                        // scaleBySensitivity(x, 50) = 0.55x → -round(emit * 2.2)
+                        int dy = -Math.round(emit * 2.2f);
+                        if (dy != 0) host.pointerWheel(dy);
                     }
-                    knobY = clamp((py - rollerTop(h) - rollerW() / 2f)
-                            / Math.max(1f, rollerH() - rollerW()), 0f, 1f);
                     invalidate();
                 }
                 return true;
+            case MotionEvent.ACTION_POINTER_UP: {
+                int upId = ev.getPointerId(ev.getActionIndex());
+                if (upId == activePointerId) release();
+                return true;
+            }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 if (mode == MODE_NONE) return false;
-                if (mode == MODE_LEFT && pressedLeft) host.pointerButton(1, false);
-                if (mode == MODE_RIGHT && pressedRight) host.pointerButton(2, false);
-                if (mode == MODE_MIDDLE && pressedMiddle) host.pointerButton(3, false);
-                pressedLeft = pressedRight = pressedMiddle = false;
-                mode = MODE_NONE;
-                activePointerId = -1;
-                invalidate();
+                release();
                 return true;
             default:
                 return mode != MODE_NONE;
         }
+    }
+
+    private void release() {
+        if (mode == MODE_LEFT && pressedLeft) host.pointerButton(1, false);
+        if (mode == MODE_RIGHT && pressedRight) host.pointerButton(2, false);
+        if (mode == MODE_MIDDLE && pressedMiddle) host.pointerButton(3, false);
+        pressedLeft = pressedRight = pressedMiddle = false;
+        mode = MODE_NONE;
+        activePointerId = -1;
+        knobOffset = 0f;
+        invalidate();
     }
 
     private static float clamp(float v, float lo, float hi) {
@@ -206,6 +221,7 @@ final class UuPointerPanel extends View {
         pressedLeft = pressedRight = pressedMiddle = false;
         mode = MODE_NONE;
         activePointerId = -1;
+        knobOffset = 0f;
         invalidate();
     }
 

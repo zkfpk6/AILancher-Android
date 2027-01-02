@@ -137,7 +137,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 
 ## 验证与边界
 
-- 已通过 `apksigner verify`（v2/v3）、`zipalign -c -v 4`、`aapt2 dump badging`（v2.8.0：`versionCode=18 versionName=2.8.0`，APK 520,805 字节，SHA-256 `8D4B71570EA3C46275F6B7C0F99F45A76ED0D888519DE89183332C775E4D6752`）。
+- 已通过 `apksigner verify`（v2/v3）、`zipalign -c -v 4`、`aapt2 dump badging`（v2.8.0：`versionCode=18 versionName=2.8.0`，APK 525,545 字节，SHA-256 `4E97DE939E8522D05BA7ACBFEAFE0CDA2555DC6719C7BE946BB82E3D7E80A099`）。
 - MuMu 模拟器（Android 15，2026-12-31）实测：扫码 / 粘贴短链接配对、设备去重、五页控制台、服务启停 / 日志 / 释放内存、浅色·深色 × 四套主色、中文 / English 切换、启动自动跳日志页、远程页手势与画面参数回显。
 - MuMu 模拟器（Android 15，2027-01-02）v2.8.0 远程会话整体重写后实测（连本机 Windows 远程服务 51820）：竖屏首屏（触控模式无本地箭头）、悬浮球→竖屏底部 4 项工具条、控制中心根页、虚拟鼠标面板与把手绝对拖动（Windows 真实光标 `(0,835)` → `(1075,931)`）、鼠标指针模式 `UuPointerPanel` 与绝对定位（`(700,700)` → Windows 光标 `(700,699)`）、键盘抽屉三页签、旋转横屏后右侧工具条 4 项全部在屏与右侧控制中心、PiP 进入；无 `FATAL EXCEPTION`；证据 `build\evidence\v2.8.0\rewrite_*`、报告 `build\notes\测试报告-v2.8.0-UU重做.md`。
 - v2.8.0 未实测：虚拟鼠标左/右键点击、中键与滚轮对 Windows 窗口的实际效果；指针面板按键/滚轮条被控端效果；触控单指/双指手势逐项；控制中心二级页逐页复核；PiP 展开回全屏；声音 / 显示桌面 / 展示所有窗口 / 退出锁屏效果；真机双指与扫码；UU 中协议未提供能力的入口（按键映射 / 麦克风 / 文件传输 / 安全中转 / 自动解锁 / 指纹 / 隐私屏保）不显示。
