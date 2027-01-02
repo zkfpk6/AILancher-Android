@@ -26,9 +26,9 @@ import java.util.List;
 
 /**
  * UU 会话键盘抽屉重写：输入法 / 快捷键 / 电脑键盘三页签。
- * 只负责输入能力与面板显隐，不再和旧 RemoteActivity 的 toolHost/keysHost 耦合。
+ * 只负责输入能力与面板显隐，不再和旧 ScreenActivity 的 toolHost/keysHost 耦合。
  */
-final class RemoteKeyboardPane {
+final class ScreenKeyboardController {
     interface Host {
         void kbText(String s);
         void kbTap(int vk);
@@ -47,7 +47,7 @@ final class RemoteKeyboardPane {
         }
     }
 
-    private final RemoteActivity act;
+    private final ScreenActivity act;
     private final Host host;
     private FrameLayout root;
     private LinearLayout sheet;
@@ -62,7 +62,7 @@ final class RemoteKeyboardPane {
     private final List<Integer> latchedMods = new ArrayList<Integer>();
     private boolean landscape;
 
-    RemoteKeyboardPane(RemoteActivity a, Host h) {
+    ScreenKeyboardController(ScreenActivity a, Host h) {
         act = a;
         host = h;
         landscape = a.getResources().getConfiguration().orientation
@@ -93,7 +93,7 @@ final class RemoteKeyboardPane {
 
         sheet = new LinearLayout(act);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(Ui.round(act, RemoteTheme.UU_KEYBOARD_BG, 16, 0, 0));
+        sheet.setBackground(Ui.round(act, UuTheme.UU_KEYBOARD_BG, 16, 0, 0));
         int pad = Ui.dp(act, 12);
         sheet.setPadding(pad, Ui.dp(act, 8), pad, Ui.dp(act, 12));
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(
@@ -185,8 +185,8 @@ final class RemoteKeyboardPane {
             final int idx = i;
             boolean sel = tab == i;
             TextView tv = Ui.centered(act, tabs[i], 11.5f,
-                    sel ? RemoteTheme.UU_WHITE : RemoteTheme.UU_TEXT70, sel);
-            tv.setBackground(Ui.round(act, sel ? RemoteTheme.UU_BLUE : RemoteTheme.UU_KEY, 8, 0, 0));
+                    sel ? UuTheme.UU_WHITE : UuTheme.UU_TEXT70, sel);
+            tv.setBackground(Ui.round(act, sel ? UuTheme.UU_BLUE : UuTheme.UU_KEY, 8, 0, 0));
             tv.setClickable(true);
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -217,7 +217,7 @@ final class RemoteKeyboardPane {
     }
 
     private TextView hint(String zh) {
-        TextView tv = Ui.text(act, I18n.t(act, zh), 11.5f, RemoteTheme.UU_TEXT50, false);
+        TextView tv = Ui.text(act, I18n.t(act, zh), 11.5f, UuTheme.UU_TEXT50, false);
         tv.setLineSpacing(Ui.dp(act, 2), 1f);
         tv.setPadding(0, Ui.dp(act, 10), 0, 0);
         return tv;
@@ -229,9 +229,9 @@ final class RemoteKeyboardPane {
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(0, Ui.dp(act, 8), 0, 0);
         head.addView(Ui.text(act, editMode ? "长按拖动快捷键可移动位置哦" : "点按快捷键直接发送到 Windows",
-                        11f, RemoteTheme.UU_TEXT50, false),
+                        11f, UuTheme.UU_TEXT50, false),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView action = Ui.text(act, editMode ? "完成" : "编辑", 12f, RemoteTheme.UU_BLUE, true);
+        TextView action = Ui.text(act, editMode ? "完成" : "编辑", 12f, UuTheme.UU_BLUE, true);
         action.setPadding(Ui.dp(act, 10), Ui.dp(act, 4), Ui.dp(act, 4), Ui.dp(act, 4));
         action.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -243,7 +243,7 @@ final class RemoteKeyboardPane {
         head.addView(action);
         body.addView(head);
         if (editMode) {
-            TextView add = Ui.text(act, "＋ 添加", 12f, RemoteTheme.UU_BLUE, true);
+            TextView add = Ui.text(act, "＋ 添加", 12f, UuTheme.UU_BLUE, true);
             add.setPadding(0, Ui.dp(act, 8), 0, Ui.dp(act, 8));
             add.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { addShortcutDialog(); }
@@ -266,10 +266,10 @@ final class RemoteKeyboardPane {
                 LinearLayout tile = new LinearLayout(act);
                 tile.setOrientation(LinearLayout.VERTICAL);
                 tile.setGravity(Gravity.CENTER);
-                tile.setBackground(Ui.round(act, RemoteTheme.UU_KEY, 10, 0, 0));
+                tile.setBackground(Ui.round(act, UuTheme.UU_KEY, 10, 0, 0));
                 tile.setPadding(0, Ui.dp(act, 8), 0, Ui.dp(act, 6));
-                tile.addView(Ui.centered(act, sc.combo, 11.5f, RemoteTheme.UU_WHITE, true));
-                TextView n = Ui.centered(act, sc.name, 10f, RemoteTheme.UU_TEXT60, false);
+                tile.addView(Ui.centered(act, sc.combo, 11.5f, UuTheme.UU_WHITE, true));
+                TextView n = Ui.centered(act, sc.name, 10f, UuTheme.UU_TEXT60, false);
                 n.setPadding(0, Ui.dp(act, 4), 0, 0);
                 tile.addView(n);
                 if (editMode) tile.setAlpha(0.7f);
@@ -308,8 +308,8 @@ final class RemoteKeyboardPane {
             final int code = modCodes[i];
             boolean on = latchedMods.contains(code);
             TextView tv = Ui.centered(act, modNames[i], 11.5f,
-                    on ? RemoteTheme.UU_WHITE : RemoteTheme.UU_TEXT70, on);
-            tv.setBackground(Ui.round(act, on ? RemoteTheme.UU_BLUE : RemoteTheme.UU_KEY, 8, 0, 0));
+                    on ? UuTheme.UU_WHITE : UuTheme.UU_TEXT70, on);
+            tv.setBackground(Ui.round(act, on ? UuTheme.UU_BLUE : UuTheme.UU_KEY, 8, 0, 0));
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (latchedMods.contains(code)) latchedMods.remove(Integer.valueOf(code));
@@ -331,9 +331,9 @@ final class RemoteKeyboardPane {
             for (int i = 0; i < row.length; i++) {
                 final String label = row[i];
                 TextView k = Ui.centered(act, label, label.length() > 1 ? 9.5f : 10.5f,
-                        RemoteTheme.UU_WHITE, false);
+                        UuTheme.UU_WHITE, false);
                 k.setSingleLine(true);
-                k.setBackground(Ui.round(act, RemoteTheme.UU_KEY, 6, 0, 0));
+                k.setBackground(Ui.round(act, UuTheme.UU_KEY, 6, 0, 0));
                 k.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) { tapPcKey(label); }
                 });
@@ -417,10 +417,10 @@ final class RemoteKeyboardPane {
                 };
             }
         };
-        e.setBackground(Ui.round(act, RemoteTheme.UU_KEY, 10, 0, 0));
+        e.setBackground(Ui.round(act, UuTheme.UU_KEY, 10, 0, 0));
         e.setHint("点这里输入文字，实时发送到 Windows");
-        e.setHintTextColor(RemoteTheme.UU_TEXT50);
-        e.setTextColor(RemoteTheme.UU_WHITE);
+        e.setHintTextColor(UuTheme.UU_TEXT50);
+        e.setTextColor(UuTheme.UU_WHITE);
         e.setTextSize(13);
         e.setCursorVisible(true);
         e.setPadding(Ui.dp(act, 12), 0, Ui.dp(act, 12), 0);

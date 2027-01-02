@@ -20,7 +20,7 @@ import android.view.View;
  *    -round(deltaPx * 2.2)（50% 灵敏度），松手拨片回中；
  *  - 所有按键作用于当前本地光标位置，不重新定位。
  */
-final class UuPointerPanel extends View {
+final class PointerMouseController extends View {
     interface Host {
         void pointerButton(int button, boolean down);
         void pointerWheel(int dy);
@@ -35,6 +35,7 @@ final class UuPointerPanel extends View {
     private static final int MODE_ROLLER = 4;
 
     private final Host host;
+    private final GestureTuning tuning;
     private final float d;
     private final Drawable leftN, leftP, rightN, rightP, middleN, middleP, knobN, knobP;
     private final Paint rollerBg = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -44,9 +45,10 @@ final class UuPointerPanel extends View {
     private int activePointerId = -1;
     private float downRawY, lastEmitRawY, knobOffset;
 
-    UuPointerPanel(Context c, Host h) {
+    PointerMouseController(Context c, Host h) {
         super(c);
         host = h;
+        tuning = new GestureTuning(c);
         d = c.getResources().getDisplayMetrics().density;
         leftN = c.getResources().getDrawable(R.drawable.uu_ptr_left, null);
         leftP = c.getResources().getDrawable(R.drawable.uu_ptr_left_pressed, null);
@@ -167,9 +169,9 @@ final class UuPointerPanel extends View {
                     float emit = rawY - lastEmitRawY;
                     if (Math.abs(emit) >= 5f) {
                         lastEmitRawY = rawY;
-                        // UU: dispatchWheelScroll(0, (int) emit) → TwoFingersScroll(0, -scale(emit*4, 50%))
-                        // scaleBySensitivity(x, 50) = 0.55x → -round(emit * 2.2)
-                        int dy = -Math.round(emit * 2.2f);
+                        // UU: dispatchWheelScroll(0, (int) emit) → TwoFingersScroll(0, -scale(emit * 4, 50))
+                        // GestureTuning.scaleBySensitivity(x, 50) = 0.55x → -round(emit * 2.2)
+                        int dy = -Math.round(tuning.scaleBySensitivity(emit * 4f, 50));
                         if (dy != 0) host.pointerWheel(dy);
                     }
                     invalidate();

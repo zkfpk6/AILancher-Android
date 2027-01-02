@@ -22,7 +22,7 @@ import android.view.ViewConfiguration;
  *    按住期间每 50ms 按纵向归一化速度发送 round(-v*120) 滚轮；
  *  - 关闭/鼠标图标只收起为球，不关闭虚拟鼠标功能。
  */
-final class UuMousePanel extends View {
+final class VirtualMousePanelController extends View {
     interface OnDismiss { void onDismiss(); }
 
     private static final int MODE_NONE = 0;
@@ -42,7 +42,7 @@ final class UuMousePanel extends View {
     private final Paint rollerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final int slop;
-    private final RemoteView remote;
+    private final ScreenSurfaceView remote;
     private OnDismiss onDismiss;
 
     private float thumbX, thumbY;
@@ -70,7 +70,7 @@ final class UuMousePanel extends View {
         }
     };
 
-    UuMousePanel(Context c, RemoteView r) {
+    VirtualMousePanelController(Context c, ScreenSurfaceView r) {
         super(c);
         remote = r;
         d = c.getResources().getDisplayMetrics().density;
@@ -84,8 +84,8 @@ final class UuMousePanel extends View {
         palm = c.getResources().getDrawable(R.drawable.uu_mouse_palm, null);
         scrollBall = c.getResources().getDrawable(R.drawable.uu_scroll_ball, null);
         scrollBar = c.getResources().getDrawable(R.drawable.uu_scroll_bar, null);
-        shadowPaint.setColor(RemoteTheme.UU_SHADOW);
-        rollerPaint.setColor(RemoteTheme.VM_BG);
+        shadowPaint.setColor(UuTheme.UU_SHADOW);
+        rollerPaint.setColor(UuTheme.VM_BG);
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
         setClickable(true);
     }
@@ -218,7 +218,7 @@ final class UuMousePanel extends View {
             scrollBall.draw(canvas);
         } else {
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setColor(RemoteTheme.VM_PANEL_FILL);
+            p.setColor(UuTheme.VM_PANEL_FILL);
             canvas.drawCircle(bx + knobX, by + knobY, ks / 2f, p);
         }
     }

@@ -29,7 +29,7 @@ import android.view.ViewConfiguration;
  *  - 单指移动超过 touchSlop 或长按 300ms：在当前位置按下左键并拖动；
  *  - 双指轻点：右键点击；双指上下滑：滚轮；双指捏合：本地缩放。
  */
-final class RemoteView extends View {
+final class ScreenSurfaceView extends View {
     interface Session {
         void moveAbs(float nx, float ny);
         void button(float nx, float ny, int button, boolean down);
@@ -121,7 +121,7 @@ final class RemoteView extends View {
         }
     };
 
-    RemoteView(Context c) {
+    ScreenSurfaceView(Context c) {
         this(c, NO_OP);
     }
 
@@ -145,15 +145,15 @@ final class RemoteView extends View {
     int frameWidth() { return imgW; }
     int frameHeight() { return imgH; }
 
-    RemoteView(Context c, Session s) {
+    ScreenSurfaceView(Context c, Session s) {
         super(c);
         session = s;
         touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
-        setBackgroundColor(RemoteTheme.CANVAS);
+        setBackgroundColor(UuTheme.CANVAS);
         setFocusable(true);
         setClickable(true);
-        bgPaint.setColor(RemoteTheme.CANVAS);
-        letterPaint.setColor(RemoteTheme.UU_TEXT30);
+        bgPaint.setColor(UuTheme.CANVAS);
+        letterPaint.setColor(UuTheme.UU_TEXT30);
         cursorDrawable = c.getResources().getDrawable(R.drawable.uu_mouse_cursor);
         cursorSize = Ui.dp(c, 20);
     }

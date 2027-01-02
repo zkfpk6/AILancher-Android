@@ -58,7 +58,7 @@ public class DashboardActivity extends BaseActivity implements ControlClient.Lis
      *  快照都重建远程页、把延迟重置成「—」并重新挂预览。 */
     private boolean remotePageBuilt;
     private RemoteClient previewClient;
-    private RemoteView previewView;
+    private ScreenSurfaceView previewView;
     private TextView previewStatus;
     private TextView previewBadge;
     private TextView previewRes, previewFps, previewRtt;
@@ -452,8 +452,8 @@ public class DashboardActivity extends BaseActivity implements ControlClient.Lis
     private void openRemote() {
         if (target == null) return;
         stopPreview();
-        Intent i = new Intent(this, RemoteActivity.class);
-        i.putExtra(RemoteActivity.EXTRA_URL, target.url);
+        Intent i = new Intent(this, ScreenActivity.class);
+        i.putExtra(ScreenActivity.EXTRA_URL, target.url);
         startActivity(i);
     }
 
@@ -499,7 +499,7 @@ public class DashboardActivity extends BaseActivity implements ControlClient.Lis
         @Override public void onToast(String message) { }
     };
 
-    private final RemoteView.Input previewInput = new RemoteView.Input() {
+    private final ScreenSurfaceView.Input previewInput = new ScreenSurfaceView.Input() {
         @Override public void move(float x, float y) { }
         @Override public void button(float x, float y, int button, boolean down) { }
         @Override public void click(float x, float y, int button) { }
@@ -577,9 +577,9 @@ public class DashboardActivity extends BaseActivity implements ControlClient.Lis
         LinearLayout pc = Ui.card(this);
         pc.setPadding(0, 0, 0, 0);
         FrameLayout box = new FrameLayout(this);
-        box.setBackground(Ui.round(this, RemoteTheme.CANVAS, Ui.R16, 0, 0));
+        box.setBackground(Ui.round(this, UuTheme.CANVAS, Ui.R16, 0, 0));
         box.setClipToOutline(true);
-        // 换主题/重建页面时，旧 RemoteView 里的最后一帧会随旧 View 一起丢掉；
+        // 换主题/重建页面时，旧 ScreenSurfaceView 里的最后一帧会随旧 View 一起丢掉；
         // 先复制出来垫到新 View，避免静态桌面在重连前一直黑屏 + “正在连接…”。
         Bitmap carry = null;
         int carryW = 0, carryH = 0;
@@ -588,12 +588,12 @@ public class DashboardActivity extends BaseActivity implements ControlClient.Lis
             carryW = previewView.frameWidth();
             carryH = previewView.frameHeight();
         }
-        previewView = new RemoteView(this);
+        previewView = new ScreenSurfaceView(this);
         previewView.setInput(previewInput);
         if (carry != null && carryW > 0 && carryH > 0) previewView.setFrame(carry, carryW, carryH);
         box.addView(previewView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        previewStatus = Ui.centered(this, t("正在连接远程画面…"), 13, RemoteTheme.MUTED, false);
+        previewStatus = Ui.centered(this, t("正在连接远程画面…"), 13, UuTheme.MUTED, false);
         if (carry != null) previewStatus.setText("");
         box.addView(previewStatus, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));

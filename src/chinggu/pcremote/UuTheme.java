@@ -7,8 +7,8 @@ package chinggu.pcremote;
  * 白色工具条压住桌面、灰色文字看不清。页面只能引用本类，不得再引用 Ui.SURFACE_* /
  * Ui.MUTED / Ui.TEXT。</p>
  */
-final class RemoteTheme {
-    private RemoteTheme() {}
+final class UuTheme {
+    private UuTheme() {}
 
     static final int CANVAS = 0xFF000000;
     static final int SURFACE = 0xFF0F120F;

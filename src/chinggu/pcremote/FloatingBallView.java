@@ -13,7 +13,7 @@ import android.widget.ImageView;
  * UU 远程 4.52.0 {@code ToolbarFloatingButton} 的移植：
  * 40dp 悬浮球，可拖拽；松手后按最近的一条边贴边（400ms 减速动画）；静置 2.5s 自动变淡。
  */
-final class UuFloatingBall extends ImageView {
+final class FloatingBallView extends ImageView {
     interface OnTap { void onTap(); }
 
     private final int sizePx;
@@ -25,7 +25,7 @@ final class UuFloatingBall extends ImageView {
         @Override public void run() { animate().alpha(0.35f).setDuration(250).start(); }
     };
 
-    UuFloatingBall(Context c) {
+    FloatingBallView(Context c) {
         super(c);
         setImageResource(R.drawable.uu_float_ball);
         setScaleType(ScaleType.FIT_CENTER);

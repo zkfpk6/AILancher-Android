@@ -27,26 +27,26 @@ import android.widget.Toast;
  * 远程会话 Activity（整体重写版）。
  *
  * 这里只做生命周期、连接和输入互斥调度：
- *  - RemoteView：画面视口 + UU 手势状态机（触控/指针模式、300ms 长按、双指右键/滚轮/缩放）；
- *  - RemoteSessionUi：悬浮球、工具条、控制中心、虚拟鼠标球与指针按键面板；
- *  - RemoteKeyboardPane：输入法/快捷键/电脑键盘抽屉；
+ *  - ScreenSurfaceView：画面视口 + UU 手势状态机（触控/指针模式、300ms 长按、双指右键/滚轮/缩放）；
+ *  - ScreenOverlay：悬浮球、工具条、控制中心、虚拟鼠标球与指针按键面板；
+ *  - ScreenKeyboardController：输入法/快捷键/电脑键盘抽屉；
  *  - RemoteClient：网络连接与 JSON 输入协议。
- * 不再保留旧自研 toolHost / sheetHost / keysHost / VirtualMousePanel。
+ * 不再保留旧自研 toolHost / sheetHost / keysHost / 。
  */
-public class RemoteActivity extends BaseActivity implements RemoteClient.Listener, RemoteView.Session {
+public class ScreenActivity extends BaseActivity implements RemoteClient.Listener, ScreenSurfaceView.Session {
     static final String EXTRA_URL = "url";
 
     private Target target;
     private RemoteClient client;
-    private RemoteView view;
-    private RemoteSessionUi sessionUi;
-    private RemoteKeyboardPane keyboardPane;
+    private ScreenSurfaceView view;
+    private ScreenOverlay sessionUi;
+    private ScreenKeyboardController keyboardPane;
     private FrameLayout root;
     private LinearLayout overlay;
     private TextView overlayText;
     private TextView toastText;
     private TextView connBanner;
-    private StreamSettings stream;
+    private SessionStreamSettings stream;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean firstFrame;
@@ -87,7 +87,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
             return;
         }
         Prefs.remember(this, target, null);
-        stream = StreamSettings.load(this);
+        stream = SessionStreamSettings.load(this);
         boolean presetKbps = stream.kbps == 0 || stream.kbps == 8000
                 || stream.kbps == 14000 || stream.kbps == 30000;
         displayTab = stream.adaptive || presetKbps ? 0 : 1;
@@ -95,17 +95,17 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
                 == Configuration.ORIENTATION_LANDSCAPE;
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(RemoteTheme.CANVAS);
+        root.setBackgroundColor(UuTheme.CANVAS);
 
-        view = new RemoteView(this, this);
+        view = new ScreenSurfaceView(this, this);
         view.setPointerMode(pointerMode);
         root.addView(view, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        sessionUi = new RemoteSessionUi(this, view);
+        sessionUi = new ScreenOverlay(this, view);
         root.addView(sessionUi.root(), fill());
 
-        keyboardPane = new RemoteKeyboardPane(this, new RemoteKeyboardPane.Host() {
+        keyboardPane = new ScreenKeyboardController(this, new ScreenKeyboardController.Host() {
             @Override public void kbText(String s) {
                 if (client != null && !viewOnly) client.text(s);
             }
@@ -158,8 +158,8 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
     /* ------------------------------------------------------------ 状态提示层 */
 
     private View buildToast() {
-        toastText = Ui.centered(this, "", 12, RemoteTheme.TEXT, false);
-        toastText.setBackground(Ui.round(this, RemoteTheme.TOAST_BG, 12, RemoteTheme.BORDER, 1));
+        toastText = Ui.centered(this, "", 12, UuTheme.TEXT, false);
+        toastText.setBackground(Ui.round(this, UuTheme.TOAST_BG, 12, UuTheme.BORDER, 1));
         toastText.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
         toastText.setAlpha(0f);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
@@ -171,8 +171,8 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
     }
 
     private View buildConnBanner() {
-        connBanner = Ui.centered(this, "", 12, RemoteTheme.TEXT, true);
-        connBanner.setBackground(Ui.round(this, RemoteTheme.CONN_BANNER_BG, 999, RemoteTheme.BORDER, 1));
+        connBanner = Ui.centered(this, "", 12, UuTheme.TEXT, true);
+        connBanner.setBackground(Ui.round(this, UuTheme.CONN_BANNER_BG, 999, UuTheme.BORDER, 1));
         connBanner.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
         connBanner.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
@@ -187,20 +187,20 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         overlay = new LinearLayout(this);
         overlay.setOrientation(LinearLayout.VERTICAL);
         overlay.setGravity(Gravity.CENTER);
-        overlay.setBackgroundColor(RemoteTheme.SCRIM);
+        overlay.setBackgroundColor(UuTheme.SCRIM);
         ProgressBar bar = new ProgressBar(this);
         bar.setIndeterminateDrawable(getResources().getDrawable(
                 android.R.drawable.progress_indeterminate_horizontal));
-        bar.getIndeterminateDrawable().setColorFilter(RemoteTheme.PRIMARY,
+        bar.getIndeterminateDrawable().setColorFilter(UuTheme.PRIMARY,
                 android.graphics.PorterDuff.Mode.SRC_IN);
         bar.setIndeterminate(true);
         overlay.addView(bar, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 6)));
-        overlayText = Ui.centered(this, "连接中…", 14, RemoteTheme.TEXT, true);
+        overlayText = Ui.centered(this, "连接中…", 14, UuTheme.TEXT, true);
         overlayText.setPadding(0, Ui.dp(this, 14), 0, 0);
         overlay.addView(overlayText);
         TextView hint = Ui.centered(this,
                 "轻点=单击 · 长按/拖动=左键拖拽 · 双指轻点=右键 · 双指滑动=滚轮 · 捏合=缩放",
-                11, RemoteTheme.MUTED, false);
+                11, UuTheme.MUTED, false);
         hint.setPadding(0, Ui.dp(this, 8), 0, 0);
         overlay.addView(hint);
         overlay.setLayoutParams(new FrameLayout.LayoutParams(
@@ -255,7 +255,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
             @Override public void run() {
                 hideConnBanner();
                 String clean = Target.sanitizeHost(hostLabel);
-                if (!clean.isEmpty()) Prefs.rename(RemoteActivity.this, target.url, clean);
+                if (!clean.isEmpty()) Prefs.rename(ScreenActivity.this, target.url, clean);
             }
         });
     }
@@ -280,7 +280,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         runOnUiThread(new Runnable() {
             @Override public void run() {
                 showOverlay(message);
-                new AlertDialog.Builder(RemoteActivity.this)
+                new AlertDialog.Builder(ScreenActivity.this)
                         .setTitle("连接失败")
                         .setMessage(message)
                         .setPositiveButton("返回设备", new DialogInterface.OnClickListener() {
@@ -298,10 +298,10 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         runOnUiThread(new Runnable() {
             @Override public void run() {
                 String clean = Target.sanitizeHost(host);
-                if (!clean.isEmpty()) Prefs.rename(RemoteActivity.this, target.url, clean);
+                if (!clean.isEmpty()) Prefs.rename(ScreenActivity.this, target.url, clean);
                 lastW = w;
                 lastH = h;
-                stream = StreamSettings.load(RemoteActivity.this);
+                stream = SessionStreamSettings.load(ScreenActivity.this);
             }
         });
     }
@@ -335,7 +335,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         });
     }
 
-    /* ------------------------------------------------------------ RemoteView 输入回调 */
+    /* ------------------------------------------------------------ ScreenSurfaceView 输入回调 */
 
     @Override public void moveAbs(float nx, float ny) {
         if (client != null && !viewOnly) client.pointerMove(nx, ny);
@@ -362,7 +362,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         if (sessionUi != null) sessionUi.onVideoTouched();
     }
 
-    /* ------------------------------------------------------------ RemoteSessionUi 桥接 */
+    /* ------------------------------------------------------------ ScreenOverlay 桥接 */
 
     void sessToast(String s) { toast(s); }
 
@@ -486,10 +486,10 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
 
     void sessSetDisplayTab(int tab) { displayTab = tab; }
 
-    StreamSettings sessStream() { return stream; }
+    SessionStreamSettings sessStream() { return stream; }
 
     void sessSaveAndPush() {
-        if (stream != null) stream.save(RemoteActivity.this);
+        if (stream != null) stream.save(ScreenActivity.this);
         pushStream();
     }
 
@@ -512,7 +512,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
     int sessLastRtt() { return lastRtt; }
     boolean sessConnected() { return client != null && client.isReady(); }
     String sessEndpointLabel() { return endpointLabel(); }
-    String sessStreamSummary() { return stream == null ? "" : stream.summary(RemoteActivity.this); }
+    String sessStreamSummary() { return stream == null ? "" : stream.summary(ScreenActivity.this); }
 
     private String endpointLabel() {
         String ep = client == null ? "" : client.currentEndpoint();

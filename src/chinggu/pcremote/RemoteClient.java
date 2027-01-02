@@ -52,7 +52,7 @@ final class RemoteClient {
     private long statStart = System.currentTimeMillis();
     private long lastBinLog;
     private long lastFrameLog;
-    private final StreamSettings settings;
+    private final SessionStreamSettings settings;
     private boolean preview;
     private int previewHeight = 360;
     private int previewFps = 30;
@@ -67,10 +67,10 @@ final class RemoteClient {
         this.target = target;
         this.code = target.code;
         this.listener = listener;
-        this.settings = StreamSettings.load(this.ctx);
+        this.settings = SessionStreamSettings.load(this.ctx);
     }
 
-    StreamSettings streamSettings() { return settings; }
+    SessionStreamSettings streamSettings() { return settings; }
     int rtt() { return rtt; }
     boolean isReady() { return ready; }
     String currentEndpoint() { return activeEndpoint; }
@@ -500,10 +500,10 @@ final class RemoteClient {
     void setStream(boolean adaptive, int height, int fps, int kbps) {
         preview = false;
         settings.adaptive = adaptive;
-        settings.height = StreamSettings.normalizeHeight(height);
-        settings.fps = StreamSettings.normalizeFps(fps);
+        settings.height = SessionStreamSettings.normalizeHeight(height);
+        settings.fps = SessionStreamSettings.normalizeFps(fps);
         settings.kbps = Math.max(0, kbps);
-        if (adaptive) settings.ladderIndex = StreamSettings.nearestLadder(settings.height, settings.fps);
+        if (adaptive) settings.ladderIndex = SessionStreamSettings.nearestLadder(settings.height, settings.fps);
         settings.save(ctx);
         adaptDown = 0;
         adaptUp = 0;
@@ -540,7 +540,7 @@ final class RemoteClient {
             JSONObject o = new JSONObject();
             o.put("t", "stream");
             o.put("adaptive", preview ? false : settings.adaptive);
-            o.put("height", preview ? previewHeight : RemoteActivity.resolveHeight(settings.kbps, settings.height));
+            o.put("height", preview ? previewHeight : ScreenActivity.resolveHeight(settings.kbps, settings.height));
             o.put("fps", preview ? previewFps : settings.fps);
             o.put("kbps", preview ? 0 : settings.kbps);
             o.put("preview", preview);
@@ -576,7 +576,7 @@ final class RemoteClient {
         final int floor = 2; // 全屏自适应不落到 360p15/360p30，最低 540p30
         if (adaptDown >= 2 && settings.ladderIndex > floor) {
             next = settings.ladderIndex - 1;
-        } else if (adaptUp >= 5 && settings.ladderIndex < StreamSettings.LADDER.length - 1) {
+        } else if (adaptUp >= 5 && settings.ladderIndex < SessionStreamSettings.LADDER.length - 1) {
             next = settings.ladderIndex + 1;
         }
         if (next != settings.ladderIndex) {

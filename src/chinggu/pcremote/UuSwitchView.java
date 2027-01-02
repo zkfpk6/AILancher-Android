@@ -11,8 +11,8 @@ import android.view.View;
  * UU 远程 4.52.0 {@code widget/GVSwitch} 的原生移植：
  * 32×20dp 圆角轨道、1dp 描边、12dp 白色圆点、3dp 边距；开=品牌蓝 #3A7BFC 描边 #275BD6。
  */
-final class UuSwitch extends View {
-    interface OnChange { void onChanged(UuSwitch v, boolean checked, boolean fromUser); }
+final class UuSwitchView extends View {
+    interface OnChange { void onChanged(UuSwitchView v, boolean checked, boolean fromUser); }
 
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -24,14 +24,14 @@ final class UuSwitch extends View {
     private OnChange listener;
     private ValueAnimator anim;
 
-    UuSwitch(Context c) {
+    UuSwitchView(Context c) {
         super(c);
         density = c.getResources().getDisplayMetrics().density;
         trackPaint.setStyle(Paint.Style.FILL);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(dp(1f));
         thumbPaint.setStyle(Paint.Style.FILL);
-        thumbPaint.setColor(RemoteTheme.UU_WHITE);
+        thumbPaint.setColor(UuTheme.UU_WHITE);
         setClickable(true);
         setFocusable(true);
         paintState();
@@ -63,8 +63,8 @@ final class UuSwitch extends View {
     }
 
     private void paintState() {
-        trackPaint.setColor(checked ? RemoteTheme.UU_BLUE : RemoteTheme.UU_TRACK_OFF);
-        borderPaint.setColor(checked ? RemoteTheme.UU_BLUE_DARK : RemoteTheme.UU_TRACK_OFF_BORDER);
+        trackPaint.setColor(checked ? UuTheme.UU_BLUE : UuTheme.UU_TRACK_OFF);
+        borderPaint.setColor(checked ? UuTheme.UU_BLUE_DARK : UuTheme.UU_TRACK_OFF_BORDER);
     }
 
     private void animateTo(boolean on) {

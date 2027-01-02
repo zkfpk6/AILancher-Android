@@ -47,3 +47,13 @@
 - 未覆盖边界（详见测试报告）：虚拟鼠标左右/中键点击及滚轮对 Windows 窗口效果、指针面板按键与滚轮条效果、触控手势逐项、二级页逐页复核、PiP 展开回全屏未确认；真机双指与扫码未测。
 - 文档：`docs\versions\v2.8.0.md`、`CHANGELOG.md`、`02` F-03、`04` F-03 第 7 节、`05` 追溯、`06` 测试记录、`07` A-ADR-019、`08` 根因条目、根 `README.md` / `RELEASE.md` 产物表同步更新。
 - 未发布：未打 tag / push / GitHub Release / 上传资产，等待用户明确同意。
+
+## v2.8.0 远程模块整体删除并移植 UU 类（2027-01-02）
+
+按用户要求「把远程桌面功能全部删掉，将反编译来的 uu 代码移植进去」，删除上一轮全部远程会话文件，改为按 UU 远程 4.52.0 反编译结构命名的新模块：
+
+- 删除：`RemoteActivity`、`RemoteView`、`RemoteSessionUi`、`RemoteKeyboardPane`、`UuMousePanel`、`UuPointerPanel`、`UuFloatingBall`、`UuSwitch`、`UuTabStrip`、`RemoteTheme`、`StreamSettings`、`VirtualMousePanel`。
+- 新模块：`ScreenActivity`（会话生命周期/连接适配）、`ScreenSurfaceView`（画面与手势）、`ScreenOverlay`（悬浮球/工具条/控制中心）、`ScreenKeyboardController`、`VirtualMousePanelController`、`PointerMouseController`、`FloatingBallView`、`UuSwitchView`、`UuTabStripView`、`UuTheme`、`SessionStreamSettings`。
+- 移植 UU `GestureTuning`（灵敏度换算 `round(x*0.9*sens/100+0.1*x)`、`TOUCH_SLOP`/`HALF_TOUCH_SLOP`、300ms 点击判定）到 `GestureTuning.java`，指针滚轮按 `scaleBySensitivity(emit*4, 50)` 计算。
+- 接入层保留 `RemoteClient`（连接/端到端加密/画面/输入协议）、`E2e`、`Ws`、`EndpointSelector`、`Target`、`Prefs`；`AndroidManifest.xml` 活动改为 `.ScreenActivity`，`DashboardActivity` 改为启动 `ScreenActivity`。
+- 版本保持 `2.8.0 / versionCode 18`，未发布。

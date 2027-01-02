@@ -125,7 +125,7 @@
             android:theme="@style/AppTheme" />
 
         <activity
-            android:name=".RemoteActivity"
+            android:name=".ScreenActivity"
             android:exported="false"
             android:screenOrientation="sensor"
             android:supportsPictureInPicture="true"

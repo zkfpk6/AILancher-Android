@@ -10,7 +10,7 @@ import android.content.Context;
  * 自适应阶梯：由手机根据实测帧率和延迟在阶梯里升降档（默认关闭，用户在会话「显示」页开启）。
  * 所有远程画面参数只在全屏会话的「操作 → 显示」页调整，设置页不提供远程桌面设置。
  */
-final class StreamSettings {
+final class SessionStreamSettings {
     static final int[] FPS_OPTIONS = {15, 30, 45, 60, 90, 120, 144};
     static final int[] HEIGHT_OPTIONS = {360, 540, 720, 1080};
     static final int DEFAULT_HEIGHT = 720;
@@ -37,10 +37,10 @@ final class StreamSettings {
     /** 目标码率上限（kbps）；0 = 不由手机侧限制，按分辨率给固定 JPEG 质量。 */
     int kbps;
 
-    private StreamSettings() {}
+    private SessionStreamSettings() {}
 
-    static StreamSettings load(Context c) {
-        StreamSettings s = new StreamSettings();
+    static SessionStreamSettings load(Context c) {
+        SessionStreamSettings s = new SessionStreamSettings();
         s.adaptive = Prefs.streamAdaptive(c);
         s.height = normalizeHeight(Prefs.streamHeight(c));
         s.fps = normalizeFps(Prefs.streamFps(c));
@@ -108,13 +108,13 @@ final class StreamSettings {
     /** 底部按键条上的短标签：自适应只写“自适应/Adaptive”，固定写“720p·30”。 */
     String badge(Context c) {
         if (adaptive) return I18n.t(c, "自适应");
-        return RemoteActivity.resolveHeight(kbps, height) + "p·" + fps;
+        return ScreenActivity.resolveHeight(kbps, height) + "p·" + fps;
     }
 
     /** 对话框/详情里的完整描述。 */
     String summary(Context c) {
         String mode = I18n.t(c, adaptive ? "自适应" : "固定");
-        int realH = RemoteActivity.resolveHeight(kbps, height);
+        int realH = ScreenActivity.resolveHeight(kbps, height);
         return mode + " · " + realH + "p · " + fps + " fps" + (kbps > 0 ? " · " + (kbps / 1000.0) + "Mbps" : "")
                 + "（" + widthFor(realH) + "×" + realH + "）";
     }
