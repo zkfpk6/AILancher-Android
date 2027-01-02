@@ -89,11 +89,11 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 
 ### 4. 全屏远程桌面
 
-- **会话外壳对齐 UU 远程**：左上角常驻退出键；竖屏底部一行 4 项（展示所有窗口 / 显示桌面 / 键盘 / 操作），横屏同一组变成右侧竖排 rail；画面始终全屏铺在下面。
-- **操作抽屉**：含隐私提示条、6 个功能磁贴（退出远控 / 旋转屏幕 / 声音 / 仅观看 / 小窗模式 / 全屏窗口）、「屏幕触控 / 鼠标指针」分段、平板触控模式与虚拟鼠标开关，以及「显示 / 安全 / 外设 / 更多」二级页；返回键先关抽屉。
-- **虚拟鼠标**：开启后右侧浮出鼠标球，点开是左右键 / 掌托 / 滚轮 / 中键面板（与真机同尺寸）；面板外区域仍是直点，可拖动并自动吸附在屏幕内。
+- **会话外壳按 UU 远程 4.52.0 重做（v2.8.0）**：首屏只有 40dp 圆形悬浮球，点开为右侧竖排 4 项工具条（操作 / 键盘 / 显示桌面 / 展示所有窗口），3 秒无操作自动收起；横屏工具条略宽，面板变右侧抽屉。
+- **深色控制中心**：点「操作」弹出；根页含快捷条（退出远控 / 旋转屏幕 / 声音 / 小窗模式）、「屏幕触控 / 鼠标指针」页签、三个开关（平板触控模式 / 虚拟鼠标 / 显示鼠标按键）与四个入口（显示 / 安全 / 外设 / 更多）；二级页含连接信息（实时延迟 / 帧率 / 远端画面 / 码率 / 地址）、远程结束后锁屏、被控端静音、外设连接状态（键盘 / 鼠标 / 手柄 / 麦克风）与自动隐藏工具栏；返回键逐级回退。
+- **虚拟鼠标**：开启后出现 36dp 白球，点开为按 UU `w.xml` 几何移植的 156×119dp 浅蓝面板（左键 / 右键 / 滚轮 / 中键 / 掌托 / 指针 / 关闭）；掌托或左键拖动移动 PC 光标，滚轮按步进滚动，左右中键独立按下/抬起；关闭或销毁时释放锁存按键。
 - **触控与指针**：轻点=左键，长按=右键，按住拖动=拖拽，双击=两次真点击；双指滑动按手指间距是否变化自动判为滚动或缩放；指针模式为触控板式相对移动。
-- **键盘抽屉**：三页签「输入法 / 快捷键 / 电脑键盘」——输入法只发增量文本、删除发 Backspace；快捷键含 Win+D / Win+Tab / Ctrl+Shift+Esc 与 Ctrl/Alt 锁存；电脑键盘为完整虚拟键盘。
+- **键盘抽屉**：实底 `#111114` 面板，顶部紧凑页签「输入法 / 快捷键 / 电脑键盘」，三页共用高度切换不跳动；输入法只发增量文本、删除发 Backspace；快捷键含 Win+D / Win+Tab / Ctrl+Shift+Esc 与 Ctrl/Alt 锁存；电脑键盘为完整虚拟键盘；返回键先收键盘。
 - **显示设置**（只在全屏会话「操作 → 显示」，设置页无远程画面项）：帧率 7 档 15 / 30 / 45 / 60 / 90 / 120 / 144（横向滚动 chip，超出屏宽可滑到 144）；画质预设 5 档 自动 / 省流 3M（540p）/ 高清 8M（720p）/ 超清 14M（1080p）/ 原画 30M（1080p），或自定义码率 500 kbps–30 Mbps；实际编码高度按码率换算（≥12M→1080p，≥6M→720p，≥2.8M→540p，否则 360p），由 Windows 端编码质量闭环逼近。
 - **端到端加密**：P-256 ECDH + HKDF-SHA256 + AES-256-GCM；仅直连，不内置中继。跨网络请先使用 EasyTier 或 Tailscale 组网。
 ## 下载与安装
@@ -103,7 +103,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 在 Windows「远程控制」页下方的「Android 客户端」卡可直接扫 140×140 下载二维码，或点「下载 APK」/「复制下载链接」跳到本仓库 Release 下载页；上方 188×188 二维码只用于已装 App 的手机扫码配对。
 
 ```powershell
-& 'C:\Program Files\platform-tools\adb.exe' install -r ..\build\android\release\AILancher-Mobile-2.7.0.apk
+& 'C:\Program Files\platform-tools\adb.exe' install -r ..\build\android\release\AILancher-Mobile-2.8.0.apk
 # 或手动把 APK 传到 Android 设备安装；首次安装需允许「安装未知来源应用」
 ```
 
@@ -111,7 +111,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 |---|---|
 | 包名 | `chinggu.pcremote` |
 | 应用名 / 图标 | **AILancher**（与 Windows 版一致） |
-| 当前版本 | 2.7.0（versionCode 17） |
+| 当前版本 | 2.8.0（versionCode 18） |
 | minSdk / targetSdk | 26（Android 8.0）/ 34（Android 14） |
 | 实现 | 纯 Java，无 AndroidX / Compose；`org.json` + `zxing-core-3.5.3` |
 
@@ -120,7 +120,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 1. Windows 装 [AILancher](https://github.com/zkfpk6/AILancher/releases/latest)，左侧「远程控制」→ 打开「开启远程控制」（默认关闭；打开后才监听端口、抓屏、出码）。
 2. Android 打开 AILancher，点「扫描二维码」，对准 Windows 页面上的二维码；或复制短链接后在配对门粘贴。
 3. 进入设备列表，点主机名进入五页控制台；需要操作桌面时切到「远程」tab，先看低清预览，轻触预览进入全屏。
-4. 进入全屏会话后点底部「操作」→「显示」，按当前网络选择帧率（7 档）与画质预设（自动 / 省流 / 高清 / 超清 / 原画）或自定义码率；Android 设置页不再提供远程画面设置。
+4. 进入全屏会话后点悬浮球弹出工具条，点「操作」→「显示」，按当前网络选择帧率（7 档）与画质预设（自动 / 省流 / 高清 / 超清 / 原画）或自定义码率；Android 设置页不提供远程画面设置。
 5. 若 Windows 与 Android 不在同一网络，先在两端启动 EasyTier 或 Tailscale，再重新配对或等待地址自动同步。
 
 ## 源码与构建
@@ -128,7 +128,7 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 本目录 `E:\AILancher\android-source` 是独立 Git 仓库 `AILancher-Android` 的本地工作区；构建产物和工具链放在同级 `E:\AILancher\build`，不进 Git。
 
 ```powershell
-.\build.ps1            # 默认输出 ..\build\android\release\AILancher-Mobile-2.7.0.apk（2.7.0 / 17）
+.\build.ps1            # 默认输出 ..\build\android\release\AILancher-Mobile-2.8.0.apk（2.8.0 / 18）
 ```
 
 `build.ps1` 全流程：先跑三道 UI 门禁（`tools\ui_guard.ps1` 禁颜色字面量与裸 divider、`tools\ui_contrast.ps1` 调色板对比度、`tools\ui_preflight.ps1` 登记的设计/检讨工件齐全）→ `aapt2 compile` → `aapt2 link` → `javac` → `jar` → `d8` → 写入 `classes.dex` → `zipalign` → `apksigner sign`（v2+v3；minSdk 26 不再需要 v1）→ `apksigner verify` / `zipalign -c` / `aapt2 dump badging` / 打印 SHA-256。签名口令来自环境变量 `AILANCHER_KS_PASS` / `AILANCHER_KEY_PASS` 或本地未跟踪的 `keystore\signing.properties`，不写入仓库。
@@ -137,9 +137,10 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 
 ## 验证与边界
 
-- 已通过 `apksigner verify`（v2/v3）、`zipalign -c -v 4`、`aapt2 dump badging`（v2.7.0：`versionCode=17 versionName=2.7.0`，APK 486,441 字节，SHA-256 `0CD9C025FD88C0FBB201DA914F95730AC9253181AB8DCD08EC4DB32BB3725A54`）。
+- 已通过 `apksigner verify`（v2/v3）、`zipalign -c -v 4`、`aapt2 dump badging`（v2.8.0：`versionCode=18 versionName=2.8.0`，APK 528,997 字节，SHA-256 `FC9DFA281BF1730D4C78F603625E44665B3C900D93D2379FA052E324CC22EE90`）。
 - MuMu 模拟器（Android 15，2026-12-31）实测：扫码 / 粘贴短链接配对、设备去重、五页控制台、服务启停 / 日志 / 释放内存、浅色·深色 × 四套主色、中文 / English 切换、启动自动跳日志页、远程页手势与画面参数回显。
-- MuMu 模拟器（Android 15，2027-01-02）v2.7.0 实测：设置页无「远程画面」分组（中文 / 英文 / 滚到底）；会话显示页 7 档帧率 chip 横滚可达、5 档预设齐全；竖屏 / 横屏 / 字体 1.3 下不重叠；选省流 → PC `stream-msg h=540 f=30 kbps=3000`，15 / 144 帧与自动档下发一致；证据 `build\evidence\v2.7.0\`、报告 `build\notes\测试报告-v2.7.0-对齐.md`。
+- MuMu 模拟器（Android 15，2027-01-02）v2.8.0 实测（连 Windows 2.5.3 沙盒 51821）：悬浮球 + 竖屏 4 项工具条 + 控制中心根页与显示 / 安全 / 外设 / 更多 / 连接信息；旋转屏幕切横屏后工具条与右侧抽屉正常；虚拟鼠标掌托拖动使 Windows 本机光标 `(2332,203)` → `(1280,635)`；键盘三页签切换前后 bounds 不变（不跳动）；无 `FATAL EXCEPTION`；证据 `build\evidence\v2.8.0\`、报告 `build\notes\测试报告-v2.8.0-UU重做.md`。
+- v2.8.0 未实测：小窗模式（PiP）实际形态、声音 / 显示桌面 / 展示所有窗口的被控端效果、虚拟鼠标左右中键逐键断言、真机双指与扫码；UU 中协议未提供能力的入口（按键映射 / 麦克风 / 文件传输 / 安全中转 / 自动解锁 / 指纹 / 隐私屏保）不显示。
 - ⚠️ 未在真实 Android 设备安装验证；真机相机实时扫码、系统输入法可见性、真实双指手势未实测。
 - ⚠️ 自签名发布密钥，未经应用商店审核；更换 keystore 需卸载旧版再安装。
 
@@ -150,6 +151,6 @@ AILancher 在 Windows 上管着一堆本地服务。但人不可能一直守在�
 - [配对与设备](docs/02_要件定义/F-01_配对与设备.md)
 - [五页控制台](docs/02_要件定义/F-02_五页控制台.md)
 - [远程画面与控制](docs/02_要件定义/F-03_远程画面与控制.md)
-- [v2.7.0 版本说明](docs/versions/v2.7.0.md) · [更新日志](docs/CHANGELOG.md)
+- [v2.8.0 版本说明](docs/versions/v2.8.0.md) · [更新日志](docs/CHANGELOG.md)
 - [根因与防复发](docs/08_根因与防复发.md)
 

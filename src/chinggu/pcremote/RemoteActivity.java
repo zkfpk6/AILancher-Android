@@ -65,6 +65,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
     private EditText keyboard;
     private FrameLayout root;
     private FrameLayout toolHost, sheetHost, keysHost;
+    private RemoteSessionUi sessionUi;
     private LinearLayout toolbar, sheet, sheetBody, keysSheet, keysBody, keysTabs;
     private TextView sheetTitle, statusText, toastText, displayValue, keysTitle, connBanner;
     private ScrollView sheetScroll;
@@ -138,6 +139,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
                     if (keysShown) hideKeys();
                     if (chromeShown) hideChrome();
                     if (toolbar != null) toolbar.setVisibility(View.VISIBLE);
+                    if (sessionUi != null) sessionUi.onVideoTouched();
                 }
                 return false;
             }
@@ -170,6 +172,14 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         landscape = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
         buildShell();
+        // UU 重做：旧自研工具条/抽屉整体退场，新会话壳（悬浮球 + 右侧工具条 + 控制中心）接管浮层。
+        toolHost.setVisibility(View.GONE);
+        sheetHost.setVisibility(View.GONE);
+        sessionUi = new RemoteSessionUi(this);
+        int shellIndex = root.indexOfChild(toastText);
+        root.addView(sessionUi.root(), shellIndex < 0 ? root.getChildCount() : shellIndex,
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
 
         client = new RemoteClient(this, target, this);
         client.start();
@@ -190,6 +200,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         buildShell();
         if (wasSheet) showPanel();
         if (wasKeys) toggleKeys();
+        if (sessionUi != null) sessionUi.onOrientationChanged();
     }
 
     /* ------------------------------------------------------------ 外壳 */
@@ -315,12 +326,17 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         sheetHost.addView(sheet, slp);
         renderSheet();
 
-        // 键盘抽屉：矮抽屉 + 底部三页签，不再占半屏。
+        // 键盘抽屉（对齐 UU 4.52.0）：实底 #111114、顶部紧凑页签、下方键盘体。
         keysSheet = new LinearLayout(this);
         keysSheet.setOrientation(LinearLayout.VERTICAL);
-        keysSheet.setBackground(Ui.round(this, RemoteTheme.SURFACE, 18, RemoteTheme.BORDER, 1f));
+        keysSheet.setBackground(Ui.round(this, RemoteTheme.UU_KEYBOARD_BG, 14, RemoteTheme.UU_DIVIDER, 1f));
         keysSheet.setElevation(Ui.dp(this, 10));
-        keysSheet.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 4));
+        keysSheet.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 8));
+        keysTabs = new LinearLayout(this);
+        keysTabs.setOrientation(LinearLayout.HORIZONTAL);
+        keysTabs.setGravity(Gravity.CENTER_VERTICAL);
+        keysSheet.addView(keysTabs, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40)));
         keysBody = new LinearLayout(this);
         keysBody.setOrientation(LinearLayout.VERTICAL);
         ScrollView ksc = new ScrollView(this);
@@ -328,10 +344,6 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         ksc.addView(keysBody);
         keysSheet.addView(ksc, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        keysTabs = new LinearLayout(this);
-        keysTabs.setOrientation(LinearLayout.HORIZONTAL);
-        keysSheet.addView(keysTabs, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44)));
         keysHost.addView(keysSheet, keysParams());
         keysHost.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { hideKeys(); }
@@ -355,7 +367,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         } else {
             lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 300));
             lp.gravity = Gravity.BOTTOM;
-            lp.bottomMargin = Ui.dp(this, 58);
+            lp.bottomMargin = Ui.dp(this, 10);
             lp.leftMargin = Ui.dp(this, 8);
             lp.rightMargin = Ui.dp(this, 8);
         }
@@ -876,9 +888,9 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
     }
 
     private View hint(String text) {
-        TextView t = Ui.text(this, text, 11f, RemoteTheme.FAINT, false);
+        TextView t = Ui.text(this, text, 11f, RemoteTheme.UU_TEXT50, false);
         t.setLineSpacing(Ui.dp(this, 3), 1f);
-        t.setPadding(0, Ui.dp(this, 8), 0, 0);
+        t.setPadding(0, Ui.dp(this, 10), 0, 0);
         return t;
     }
 
@@ -976,22 +988,25 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         if (keysBody == null) return;
         keysBody.removeAllViews();
         keysTabs.removeAllViews();
-        // 每个页签内容高度不同：输入法只有一行输入框，快捷键/电脑键盘要占满下半屏。
+        // 三页签共用同一高度：切换页签时面板与页签位置保持不动（避免页签上下跳）。
         FrameLayout.LayoutParams klp = (FrameLayout.LayoutParams) keysSheet.getLayoutParams();
-        klp.height = landscape ? Ui.dp(this, 300) : Ui.dp(this, keysTab == 0 ? 214 : (keysTab == 1 ? 370 : 300));
+        klp.height = Ui.dp(this, landscape ? 300 : 370);
         keysSheet.setLayoutParams(klp);
         String[] tabs = {"输入法", "快捷键", "电脑键盘"};
         for (int i = 0; i < tabs.length; i++) {
             final int idx = i;
             boolean sel = keysTab == i;
-            TextView tv = Ui.centered(this, tabs[i], 12.5f,
-                    sel ? RemoteTheme.ON_PRIMARY_CONTAINER : RemoteTheme.MUTED, sel);
-            tv.setBackground(Ui.round(this, sel ? RemoteTheme.PRIMARY_CONTAINER : 0, 10, 0, 0));
+            TextView tv = Ui.centered(this, tabs[i], 11.5f,
+                    sel ? RemoteTheme.UU_WHITE : RemoteTheme.UU_TEXT70, sel);
+            tv.setBackground(Ui.round(this, sel ? RemoteTheme.UU_BLUE : RemoteTheme.UU_KEY, 8, 0, 0));
+            tv.setClickable(true);
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { keysTab = idx; renderKeys(); }
             });
-            keysTabs.addView(tv, new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, tabs[i].length() > 3 ? 96 : 80), Ui.dp(this, 32));
+            tlp.rightMargin = Ui.dp(this, 8);
+            keysTabs.addView(tv, tlp);
         }
 
         if (keysTab == 0) {
@@ -999,7 +1014,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
                 ((ViewGroup) keyboard.getParent()).removeView(keyboard);
             }
             keysBody.addView(keyboard, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44)));
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
             keysBody.addView(hint("点输入框拉起系统输入法，输入内容实时发送到 Windows；支持回车换行。"));
         } else if (keysTab == 1) {
             renderShortcuts();
@@ -1012,10 +1027,11 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, Ui.dp(this, 8), 0, 0);
         head.addView(Ui.text(this, keyEdit ? "长按拖动快捷键可移动位置哦" : "点按快捷键直接发送到 Windows",
-                11f, RemoteTheme.FAINT, false),
+                11f, RemoteTheme.UU_TEXT50, false),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView action = Ui.text(this, keyEdit ? "完成" : "编辑", 12f, RemoteTheme.PRIMARY, true);
+        TextView action = Ui.text(this, keyEdit ? "完成" : "编辑", 12f, RemoteTheme.UU_BLUE, true);
         action.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         action.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1027,7 +1043,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         head.addView(action);
         keysBody.addView(head);
         if (keyEdit) {
-            TextView add = Ui.text(this, "＋ 添加", 12f, RemoteTheme.PRIMARY, true);
+            TextView add = Ui.text(this, "＋ 添加", 12f, RemoteTheme.UU_BLUE, true);
             add.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
             add.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { addShortcutDialog(); }
@@ -1040,7 +1056,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         for (int i = 0; i < shortcuts.size(); i += 3) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(0, Ui.dp(this, 6), 0, 0);
+            row.setPadding(0, Ui.dp(this, 8), 0, 0);
             for (int j = 0; j < 3; j++) {
                 final int idx = i + j;
                 if (idx >= shortcuts.size()) {
@@ -1051,10 +1067,10 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
                 LinearLayout tile = new LinearLayout(this);
                 tile.setOrientation(LinearLayout.VERTICAL);
                 tile.setGravity(Gravity.CENTER);
-                tile.setBackground(Ui.round(this, RemoteTheme.SURFACE_2, 10, RemoteTheme.BORDER, 1f));
-                tile.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 8));
-                tile.addView(Ui.centered(this, sc.combo, 11.5f, RemoteTheme.TEXT, true));
-                TextView n = Ui.centered(this, sc.name, 10f, RemoteTheme.FAINT, false);
+                tile.setBackground(Ui.round(this, RemoteTheme.UU_KEY, 10, 0, 0));
+                tile.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 6));
+                tile.addView(Ui.centered(this, sc.combo, 11.5f, RemoteTheme.UU_WHITE, true));
+                TextView n = Ui.centered(this, sc.name, 10f, RemoteTheme.UU_TEXT60, false);
                 n.setPadding(0, Ui.dp(this, 4), 0, 0);
                 tile.addView(n);
                 if (keyEdit) tile.setAlpha(0.7f);
@@ -1069,7 +1085,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
                     }
                 });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1f);
-                lp.rightMargin = j == 2 ? 0 : Ui.dp(this, 6);
+                lp.rightMargin = j == 2 ? 0 : Ui.dp(this, 8);
                 row.addView(tile, lp);
             }
             grid.addView(row);
@@ -1093,8 +1109,8 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
             final int code = modCodes[i];
             boolean on = latchedMods.contains(code);
             TextView tv = Ui.centered(this, modNames[i], 11.5f,
-                    on ? RemoteTheme.ON_PRIMARY_CONTAINER : RemoteTheme.TEXT, on);
-            tv.setBackground(Ui.round(this, on ? RemoteTheme.PRIMARY_CONTAINER : RemoteTheme.SURFACE_3, 8, 0, 0));
+                    on ? RemoteTheme.UU_WHITE : RemoteTheme.UU_TEXT70, on);
+            tv.setBackground(Ui.round(this, on ? RemoteTheme.UU_BLUE : RemoteTheme.UU_KEY, 8, 0, 0));
             tv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (latchedMods.contains(code)) latchedMods.remove(Integer.valueOf(code));
@@ -1116,9 +1132,9 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
             for (int i = 0; i < row.length; i++) {
                 final String label = row[i];
                 TextView k = Ui.centered(this, label, label.length() > 1 ? 9.5f : 10.5f,
-                        RemoteTheme.TEXT, false);
+                        RemoteTheme.UU_WHITE, false);
                 k.setSingleLine(true);
-                k.setBackground(Ui.round(this, RemoteTheme.SURFACE_2, 6, 0, 0));
+                k.setBackground(Ui.round(this, RemoteTheme.UU_KEY, 6, 0, 0));
                 k.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) { tapPcKey(label); }
                 });
@@ -1336,10 +1352,10 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
                 };
             }
         };
-        e.setBackground(Ui.round(this, RemoteTheme.SURFACE_3, 10, RemoteTheme.BORDER, 1f));
+        e.setBackground(Ui.round(this, RemoteTheme.UU_KEY, 10, 0, 0));
         e.setHint("点这里输入文字，实时发送到 Windows");
-        e.setHintTextColor(RemoteTheme.MUTED);
-        e.setTextColor(RemoteTheme.TEXT);
+        e.setHintTextColor(RemoteTheme.UU_TEXT50);
+        e.setTextColor(RemoteTheme.UU_WHITE);
         e.setTextSize(13);
         e.setCursorVisible(true);
         e.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
@@ -1526,6 +1542,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         keysShown = true;
         // 工具栏保持可见：键盘抽屉要能再点一次「键盘」关掉，UU 也是这个行为。
         if (toolbar != null) toolbar.setVisibility(View.VISIBLE);
+        if (sessionUi != null) sessionUi.syncKeys(true);
         keysHost.setVisibility(View.VISIBLE);
         keysSheet.setTranslationY(Ui.dp(this, 40));
         keysSheet.setAlpha(0f);
@@ -1538,11 +1555,13 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
         keysShown = false;
         if (keysHost != null) keysHost.setVisibility(View.GONE);
         if (toolbar != null) toolbar.setVisibility(View.VISIBLE);
+        if (sessionUi != null) sessionUi.syncKeys(false);
     }
 
     private void hideKeys() {
         if (!keysShown) return;
         keysShown = false;
+        if (sessionUi != null) sessionUi.syncKeys(false);
         if (keyboard != null) {
             android.view.inputmethod.InputMethodManager imm =
                     (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -1604,7 +1623,7 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
 
     private void toast(String s) {
         if (toastText == null) return;
-        toastText.setText(s);
+        toastText.setText(I18n.t(this, s));
         toastText.animate().alpha(1f).setDuration(120).start();
         ui.removeCallbacks(hideToast);
         ui.postDelayed(hideToast, 1800);
@@ -1779,6 +1798,115 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
 
     /* ------------------------------------------------------------ 生命周期 */
 
+    /* ------------------------------------------------------------ UU 会话壳桥接 */
+
+    RemoteView sessRemoteView() { return view; }
+
+    void sessToast(String s) { toast(s); }
+
+    void sessShowDesktop() {
+        comboKey(91, 68);
+        toast("已切到 Windows 桌面");
+    }
+
+    void sessSwitchWindows() {
+        comboKey(91, 9);
+        toast("已打开任务视图");
+    }
+
+    void sessToggleKeys() { toggleKeys(); }
+
+    void sessHideKeysNow() { if (keysShown) hideKeysNow(); }
+
+    void sessSetPointerMode(boolean on) {
+        pointerMode = on;
+        view.setPointerMode(virtualMouse ? false : on);
+        toast(on ? "鼠标指针模式" : "屏幕触控模式");
+    }
+
+    boolean sessPointerMode() { return pointerMode; }
+
+    void sessSetFlatTouch(boolean on) {
+        flatTouch = on;
+        toast(on ? "已开启平板触控模式" : "已关闭平板触控模式");
+    }
+
+    boolean sessFlatTouch() { return flatTouch; }
+
+    void sessApplyVirtualMouse(boolean on) {
+        virtualMouse = on;
+        view.setPointerMode(on ? false : pointerMode);
+        toast(on ? "虚拟鼠标已开启：点按鼠标球展开按键" : "虚拟鼠标已关闭");
+    }
+
+    boolean sessVirtualMouse() { return virtualMouse; }
+
+    void sessToggleHostMute() {
+        hostMute = !hostMute;
+        if (client != null) client.tapKey(173, 0);
+        toast(hostMute ? "已开启被控端静音" : "已取消被控端静音");
+    }
+
+    boolean sessHostMute() { return hostMute; }
+
+    void sessSetLockOnEnd(boolean on) {
+        lockOnEnd = on;
+        toast(on ? "远程结束将锁定被控端" : "已关闭退出锁屏");
+    }
+
+    boolean sessLockOnEnd() { return lockOnEnd; }
+
+    void sessExit() {
+        if (lockOnEnd && client != null) {
+            comboKey(91, 76);
+            ui.postDelayed(new Runnable() {
+                @Override public void run() { finish(); }
+            }, 300);
+        } else {
+            finish();
+        }
+    }
+
+    void sessRotate() { rotateScreen(); }
+
+    void sessEnterPip() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder()
+                        .setAspectRatio(new android.util.Rational(16, 9)).build());
+            } catch (Exception e) {
+                toast("当前设备不支持小窗模式");
+            }
+        } else {
+            toast("当前设备不支持小窗模式");
+        }
+    }
+
+    void sessSetScaleMode(int mode) {
+        view.setScaleMode(mode);
+        toast(mode == 0 ? "画面缩放：适应窗口" : (mode == 1 ? "画面缩放：铺满屏幕" : "画面缩放：原始比例"));
+    }
+
+    int sessScaleMode() { return view.scaleMode(); }
+
+    int sessDisplayTab() { return displayTab; }
+
+    void sessSetDisplayTab(int tab) { displayTab = tab; }
+
+    StreamSettings sessStream() { return stream; }
+
+    void sessSaveAndPush() {
+        if (stream != null) stream.save(RemoteActivity.this);
+        pushStream();
+    }
+
+    int sessLastW() { return lastW; }
+    int sessLastH() { return lastH; }
+    double sessLastFps() { return lastFps; }
+    int sessLastRtt() { return lastRtt; }
+    boolean sessConnected() { return client != null && client.isReady(); }
+    String sessEndpointLabel() { return endpointLabel(); }
+    String sessStreamSummary() { return stream == null ? "" : stream.summary(RemoteActivity.this); }
     @Override
     protected void onResume() {
         super.onResume();
@@ -1815,8 +1943,10 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
 
     @Override
     public void onBackPressed() {
+        // 键盘抽屉在最上层：返回先收起键盘，再交给会话壳（关控制中心/收起工具栏）。
         if (keysHost != null && keysHost.getVisibility() == View.VISIBLE) { hideKeysNow(); return; }
         if (keysShown) { hideKeys(); return; }
+        if (sessionUi != null && sessionUi.handleBack()) return;
         if (chromeShown) {
             if (page != PAGE_ROOT) { page = PAGE_ROOT; renderSheet(); }
             else hideChrome();
@@ -1848,7 +1978,14 @@ public class RemoteActivity extends BaseActivity implements RemoteClient.Listene
     @Override
     protected void onDestroy() {
         ui.removeCallbacks(statusTick);
+        if (sessionUi != null) sessionUi.onDestroy();
         if (client != null) client.stop();
         super.onDestroy();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, Configuration cfg) {
+        super.onPictureInPictureModeChanged(inPip, cfg);
+        if (sessionUi != null) sessionUi.setPipMode(inPip);
     }
 }

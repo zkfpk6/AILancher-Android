@@ -464,7 +464,94 @@ final class I18n {
         put(" 个运行中，查看全部 ›", " more running · view all ›");
         put("更多", "More");
         put("释放内存", "Free memory");
-    }
+        put("操作", "Operation");
+        put("键盘", "Keyboard");
+        put("显示桌面", "Show desktop");
+        put("展示所有窗口", "Show all windows");
+        put("退出远控", "Exit remote");
+        put("旋转屏幕", "Rotate screen");
+        put("声音", "Sound");
+        put("小窗模式", "Picture-in-picture");
+        put("屏幕触控", "Touch mode");
+        put("鼠标指针", "Mouse pointer");
+        put("平板触控模式", "Tablet touch mode");
+        put("支持多点触控，建议玩原神、杀戮尖塔等游戏触屏版时开启。", "Enables multi-touch. Recommended for touch-enabled games.");
+        put("虚拟鼠标", "Virtual mouse");
+        put("在屏幕上显示可拖动的鼠标按键浮层。", "Shows a draggable mouse-button overlay on screen.");
+        put("显示鼠标按键", "Show mouse buttons");
+        put("开启鼠标指针模式时，自动显示鼠标按键浮层。", "Automatically shows mouse buttons in mouse pointer mode.");
+        put("显示", "Display");
+        put("安全", "Security");
+        put("外设", "Peripherals");
+        put("更多", "More");
+        put("连接信息", "Connection info");
+        put("帧率与画面", "Frame rate & picture");
+        put("帧", "fps");
+        put("预设画质", "Preset quality");
+        put("自定义码率", "Custom bitrate");
+        put("自动", "Auto");
+        put("省流", "Data saver");
+        put("高清", "HD");
+        put("超清", "Ultra HD");
+        put("原画", "Original");
+        put("帧率：%d fps（受被控端抓屏能力限制）", "Frame rate: %d fps (limited by host capture)");
+        put("画质：", "Quality: ");
+        put("自适应", "Adaptive");
+        put("目标码率：%.1f Mbps", "Target bitrate: %.1f Mbps");
+        put("使用流量时，预估消耗：%s/分钟", "Estimated mobile data usage: %s/min");
+        put("极致省流", "Max savings");
+        put("超清画质", "Ultra HD");
+        put("画面缩放", "Display scaling");
+        put("适应窗口", "Fit window");
+        put("铺满屏幕", "Fill screen");
+        put("原始比例", "Original size");
+        put("画面缩放：适应窗口", "Scaling: fit window");
+        put("画面缩放：铺满屏幕", "Scaling: fill screen");
+        put("画面缩放：原始比例", "Scaling: original size");
+        put("多显示屏管理", "Displays");
+        put("主显示屏", "Primary display");
+        put("跟随被控端", "Follows host");
+        put("当前", "Current");
+        put("远程结束后，被控端锁屏", "Lock host after remote ends");
+        put("退出远程控制时，自动发送 Win+L 锁定被控端。", "Sends Win+L to lock the host when exiting remote control.");
+        put("被控端静音", "Mute host");
+        put("开启后切换被控端的系统静音（音量键切换）。", "Toggles the host system mute via the volume mute key.");
+        put("为了您的隐私安全，建议在公共场合连接时注意周围环境，不要泄露连接码。", "For your privacy, be aware of your surroundings in public and never share your pairing code.");
+        put("手柄", "Gamepad");
+        put("麦克风", "Microphone");
+        put("显示当前手机已连接的输入设备；远程画面操作仍由触控与虚拟鼠标完成。", "Shows input devices connected to this phone; remote control still uses touch and virtual mouse.");
+        put("已连接", "Connected");
+        put("未连接", "Not connected");
+        put("查看当前延迟、帧率与分辨率", "View latency, frame rate and resolution");
+        put("自动隐藏工具栏", "Auto-hide toolbar");
+        put("开启后，工具条 3 秒无操作自动收起。", "Collapses the toolbar after 3 seconds without interaction.");
+        put("悬浮球与工具条始终显示。", "Floating ball and toolbar stay visible.");
+        put("连接状态", "Status");
+        put("当前延迟", "Latency");
+        put("实时帧率", "Frame rate");
+        put("远端画面", "Remote resolution");
+        put("码率档位", "Stream profile");
+        put("连接地址", "Endpoint");
+        put("编码方式", "Encoding");
+        put("JPEG 实时帧", "JPEG live frames");
+        put("已切到 Windows 桌面", "Switched to Windows desktop");
+        put("已打开任务视图", "Opened Task View");
+        put("鼠标指针模式", "Mouse pointer mode");
+        put("屏幕触控模式", "Touch mode");
+        put("已开启平板触控模式", "Tablet touch mode on");
+        put("已关闭平板触控模式", "Tablet touch mode off");
+        put("虚拟鼠标已开启：点按鼠标球展开按键", "Virtual mouse on: tap the ball to expand buttons");
+        put("虚拟鼠标已关闭", "Virtual mouse off");
+        put("已开启被控端静音", "Host muted");
+        put("已取消被控端静音", "Host unmuted");
+        put("远程结束将锁定被控端", "Host will be locked when remote ends");
+        put("已关闭退出锁屏", "Lock on exit off");
+        put("结束后锁屏已开启", "Lock on exit on");
+        put("当前设备不支持小窗模式", "Picture-in-picture is not supported on this device");
+        put("请先选择鼠标指针模式", "Select mouse pointer mode first");
+        put("竖屏", "Portrait");
+        put("横屏", "Landscape");
+        put("仅观看：本期不做", "View only is not available in this version");    }
 
     private static boolean en;
 
@@ -483,6 +570,7 @@ final class I18n {
 
     static boolean isEn(Context c) {
         return "en".equals(Prefs.language(c));
+
     }
 
     static String t(Context c, String zh) {

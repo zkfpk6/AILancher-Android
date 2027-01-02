@@ -57,4 +57,33 @@ final class RemoteTheme {
     static final int VM_BALL_CUT = 0xFF1D1D1F;
     /** 断线横幅：不用全屏遮罩，靠这块暗红胶囊告诉用户“还在重连”。 */
     static final int CONN_BANNER_BG = 0xE6B3261E;
+
+    /* ---- UU 远程 4.52.0 会话壳取色（反编译 values/colors.xml 原值） ---- */
+    static final int UU_PANEL = 0xCC242429;
+    static final int UU_CARD = 0xE5626269;
+    static final int UU_CARD_PRESS = 0xF231353C;
+    static final int UU_CARD_DISABLED = 0xB2626269;
+    static final int UU_SUB = 0xE5707076;
+    static final int UU_TOOLBAR_BG = 0xB2000000;
+    static final int UU_DIVIDER = 0x4D86898E;
+    static final int UU_RIPPLE = 0x4DA0A0A0;
+    static final int UU_WHITE = 0xFFFFFFFF;
+    static final int UU_TEXT70 = 0xB2FFFFFF;
+    static final int UU_TEXT60 = 0x99FFFFFF;
+    static final int UU_TEXT50 = 0x80FFFFFF;
+    static final int UU_TEXT40 = 0x66FFFFFF;
+    static final int UU_TEXT30 = 0x4DFFFFFF;
+    static final int UU_TEXT20 = 0x33FFFFFF;
+    static final int UU_BLUE = 0xFF3A7BFC;
+    static final int UU_BLUE_DARK = 0xFF275BD6;
+    static final int UU_TRACK_OFF = 0x99626269;
+    static final int UU_TRACK_OFF_BORDER = 0xB223272D;
+    static final int UU_SCRIM = 0x99000000;
+    static final int UU_DANGER = 0xFFF26D6D;
+    static final int UU_SHADOW = 0x66000000;
+    /** UU custom_1：键盘面板实底，避免画面从输入键盘下方透出。 */
+    static final int UU_KEYBOARD_BG = 0xFF111114;
+    /** UU 键盘按键底色（未选中）与选中态。 */
+    static final int UU_KEY = 0xFF2A2B31;
+    static final int UU_KEY_PRESS = 0xFF3A3C45;
 }
